@@ -879,6 +879,15 @@ test("the result comment shows the tokens used and the author's summary", async 
   expect(w.workItemComments.at(-1)).toContain("- **Tokens:** 100 in, 20 out");
   expect(w.workItemComments.at(-1)).toContain("- **What changed:** 1. Which list?");
 });
+// Regression: a run ended blocked when a summary line looked like JSON but was not.
+test("a summary line that starts with a brace but is not JSON stays a list item, and the run ends done", async () => {
+  const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" } }));
+  w.ctx.record = { ...w.ctx.record, summary: 'Sends a location request.\nPayload: {"type": "x", action: 1}' };
+  await resultSaved.run(w.ctx);
+  expect(w.workItemComments.at(-1)).toContain('- **Payload:** {"type": "x", action: 1}');
+  expect(w.workItemComments.at(-1)).toContain("<details><summary>triage</summary>");
+  expect(w.states.at(-1)).toBe("done");
+});
 
 test("a webhook label start stops when factory_ready is no longer on the work item", async () => {
   const w = await runBuildPipeline(fakeWorld({ state: null }));

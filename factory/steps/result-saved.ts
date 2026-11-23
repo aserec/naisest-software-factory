@@ -9,9 +9,11 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const text = formatResult(ctx.record, changeUrl, ctx.ci.vars.runUrl, new Date());
   save(ctx, "result-saved", {});
   // Each "Label: value" line becomes a list item. A JSON value goes in a closed block below the list.
-  const rows = text.split("\n").map((l) => /^([^:]+): (.*)$/.exec(l) ?? [l, l, ""]);
-  const items = rows.filter(([, , v]) => !v.startsWith("{")).map(([, k, v]) => `- **${k}:** ${v}`);
-  const json = rows.filter(([, , v]) => v.startsWith("{")).map(([, k, v]) => `<details><summary>${k}</summary>\n\n\`\`\`json\n${JSON.stringify(JSON.parse(v), null, 2)}\n\`\`\`\n\n</details>`);
+  // The author's summary is free text, so a value that starts with "{" may not be JSON: it stays a list item.
+  const parse = (v: string): unknown => { try { return JSON.parse(v); } catch { return undefined; } };
+  const rows = text.split("\n").map((l) => /^([^:]+): (.*)$/.exec(l) ?? [l, l, ""]).map(([, k, v]) => ({ k, v, parsed: v.startsWith("{") ? parse(v) : undefined }));
+  const items = rows.filter((r) => r.parsed === undefined).map((r) => `- **${r.k}:** ${r.v}`);
+  const json = rows.filter((r) => r.parsed !== undefined).map((r) => `<details><summary>${r.k}</summary>\n\n\`\`\`json\n${JSON.stringify(r.parsed, null, 2)}\n\`\`\`\n\n</details>`);
   await ctx.tracker.comment(ref, md("✅", "Done", items.join("\n"), ...json));
   await ctx.tracker.close(ref);
   await ctx.tracker.setState(ref, "done");
