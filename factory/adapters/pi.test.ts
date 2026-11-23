@@ -310,3 +310,7 @@ test("an author job gives each tool call to onToolCall while pi runs, and the ca
   expect(seen).toEqual(["bash:a.ts:true"]);
   expect(r).toMatchObject({ ok: true, tokens: { input: 10, output: 3, cacheRead: 100, cacheWrite: 20 }, contextTokens: 130 });
 });
+
+test.skipIf(process.platform !== "darwin")("Pi's sandbox reaches the Docker proxy's socket dir when the factory started one", () => {
+  expect((piSandboxSettings("/w/run/target", "/w/run/pi-home", tensorx, false, "/tmp/docker-proxy-1") as any).network.allowUnixSockets).toContain("/tmp/docker-proxy-1");
+});

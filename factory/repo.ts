@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { SANDBOX_RULES_PATH, localCorepackHome, sandboxDenyRead, testEnv } from "./sandbox";
 import { SRT } from "./srt";
 import { withBrowserServer } from "./browser-server";
+import { startDockerProxy, type DockerProxy } from "./docker-proxy";
 import { DEFAULT_PORT } from "./factory-file";
 import type { Repo } from "./seams";
 
@@ -73,10 +74,12 @@ export async function freePort(port: string): Promise<void> {
 // ponytail: local binding also lets sandboxed code reach services on the developer's localhost. Local runs only.
 export const MAC_LOOKUPS = ["com.apple.FSEvents"];
 
-export function sandboxSettings(dir: string, home: string, store?: string, platform = process.platform) {
+// dockerDir: the factory's Docker proxy (docker-proxy.ts), never the real Docker socket.
+export function sandboxSettings(dir: string, home: string, store?: string, platform = process.platform, dockerDir?: string) {
   const rules = JSON.parse(readFileSync(SANDBOX_RULES_PATH, "utf8"));
   // macOS: Node's fs.watch needs the FSEvents service. Without it Next's dev server gets EMFILE on every watch and serves only 404s.
-  const sockets = platform === "linux" ? { allowAllUnixSockets: true } : { allowUnixSockets: ["/tmp/claude", "/private/tmp/claude"], allowMachLookup: MAC_LOOKUPS };
+  const docker = dockerDir ? [dockerDir] : [];
+  const sockets = platform === "linux" ? { allowAllUnixSockets: true } : { allowUnixSockets: ["/tmp/claude", "/private/tmp/claude", ...docker], allowMachLookup: MAC_LOOKUPS };
   return {
     network: { allowedDomains: rules.network.allowedDomains, deniedDomains: [], ...sockets, ...(store && { allowLocalBinding: true }) },
     filesystem: { denyRead: sandboxDenyRead(dir), allowWrite: [dir, home, "/tmp", ...(store ? [store, "/private/tmp"] : [])], denyWrite: [] },
@@ -94,8 +97,11 @@ async function sandboxed(cmd: string, dir: string, env: NodeJS.ProcessEnv) {
   if (store && !isAbsolute(store)) throw new Error("FACTORY_PNPM_STORE must be an absolute path");
   const home = mkdtempSync(join(tmpdir(), "gate-home-"));
   const settings = join(home, "srt-settings.json"); // srt reads it once, before the command starts
-  writeFileSync(settings, JSON.stringify(sandboxSettings(dir, home, store)));
+  let docker: DockerProxy | undefined;
   try {
+    // A local run reaches Docker through the factory's filter, so the target's install can start its services (`docker compose up`).
+    docker = await startDockerProxy(dir, env);
+    writeFileSync(settings, JSON.stringify(sandboxSettings(dir, home, store, process.platform, docker?.dir)));
     // srt on macOS denies writes to every .idea, .vscode and .git/hooks under its cwd, and some packages ship an .idea dir
     // (iconv-lite 0.6.3). Local runs start srt in the throwaway HOME, so those rules cover HOME and not the clone.
     // The factory never uses the clone's own .git, so the clone loses nothing it relies on.
@@ -104,8 +110,9 @@ async function sandboxed(cmd: string, dir: string, env: NodeJS.ProcessEnv) {
     const corepack = localCorepackHome(env);
     // ponytail: local runs only. A CI job gets a new VM, so nothing is left on its port.
     if (store) await freePort(env.FACTORY_PORT || DEFAULT_PORT);
-    return await withBrowserServer(dir, env, (browser) => sh(SRT, ["--settings", settings, "-c", script], store ? home : dir, { ...testEnv(env), PATH: env.PATH, LANG: env.LANG, HOME: home, ...(store && { pnpm_config_store_dir: store }), ...(corepack && { COREPACK_HOME: corepack }), ...browser }, COMMAND_LIMIT_MS));
+    return await withBrowserServer(dir, env, (browser) => sh(SRT, ["--settings", settings, "-c", script], store ? home : dir, { ...testEnv(env), PATH: env.PATH, LANG: env.LANG, HOME: home, ...(store && { pnpm_config_store_dir: store }), ...(corepack && { COREPACK_HOME: corepack }), ...docker?.vars, ...browser }, COMMAND_LIMIT_MS));
   } finally {
+    await docker?.stop();
     rmSync(home, { recursive: true, force: true });
   }
 }

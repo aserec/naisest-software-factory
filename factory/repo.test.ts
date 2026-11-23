@@ -147,6 +147,12 @@ test("gate sandbox lets tsx open its IPC pipe: macOS allows the sandbox TMPDIR, 
   expect(linux.allowAllUnixSockets).toBe(true);
   expect(linux).not.toHaveProperty("allowUnixSockets");
 });
+// A target's install starts its services with docker compose: the sandbox reaches the factory's Docker proxy, never Docker itself.
+test("gate sandbox allows the Docker proxy's dir, and never the real Docker socket", () => {
+  const sockets = sandboxSettings("/w/run/target", "/tmp/h", "/c/store", "darwin", "/tmp/docker-proxy-1").network.allowUnixSockets;
+  expect(sockets).toEqual(["/tmp/claude", "/private/tmp/claude", "/tmp/docker-proxy-1"]);
+  expect(sandboxSettings("/w/run/target", "/tmp/h", "/c/store", "darwin").network.allowUnixSockets).toEqual(["/tmp/claude", "/private/tmp/claude"]);
+});
 test("gate sandbox on macOS lets fs.watch reach FSEvents, so a dev server sees its files", () => {
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "darwin").network.allowMachLookup).toEqual(["com.apple.FSEvents"]);
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "linux").network).not.toHaveProperty("allowMachLookup");

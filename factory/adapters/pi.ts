@@ -8,6 +8,7 @@ import { SRT } from "../srt";
 import { sandboxSettings, shellQuote } from "../repo";
 import { testEnv } from "../sandbox";
 import { withBrowserServer } from "../browser-server";
+import { startDockerProxy, type DockerProxy } from "../docker-proxy";
 import { HARNESS_HOMES, type Harness, type HarnessJob, type HarnessResult, type ModelChoice, type Provider, type ToolCall } from "../seams";
 
 // Pi config for one job: the job's provider is the only provider. Tools are turned off by flags in piArgs.
@@ -33,8 +34,8 @@ export function piEnv(env: NodeJS.ProcessEnv, provider: Provider, dir: string): 
 }
 
 // The author's sandbox: the gate sandbox plus the provider's host. Pi reads and writes its own home, which is otherwise denied.
-export function piSandboxSettings(cwd: string, home: string, provider: Provider, preview = false) {
-  const s = sandboxSettings(cwd, home, process.env.FACTORY_PNPM_STORE); // set on local runs only
+export function piSandboxSettings(cwd: string, home: string, provider: Provider, preview = false, dockerDir?: string) {
+  const s = sandboxSettings(cwd, home, process.env.FACTORY_PNPM_STORE, process.platform, dockerDir); // the store is set on local runs only
   const host = provider.baseUrl ? new URL(provider.baseUrl).hostname : undefined;
   return {
     network: { ...s.network, allowedDomains: host ? [...s.network.allowedDomains, host] : s.network.allowedDomains, ...(preview && { allowLocalBinding: true }) }, // preview: the author starts the target's dev server
@@ -96,11 +97,13 @@ async function runAuthor(job: HarnessJob): Promise<HarnessResult> {
   const home = join(dirname(job.cwd), pi.home); // as harnessHome(pi, cwd) in sandbox.ts
   const tmp = mkdtempSync(join(tmpdir(), "pi-srt-"));
   let pump: ReturnType<typeof pumpInbox> | undefined;
+  let docker: DockerProxy | undefined;
   try {
     mkdirSync(home, { recursive: true });
+    docker = await startDockerProxy(job.cwd, process.env); // a local run reaches Docker through the factory's filter
     writeFileSync(join(home, "models.json"), JSON.stringify(piModels(job.model)));
     const settings = join(tmp, "srt-settings.json"); // srt reads it once, before the command starts
-    writeFileSync(settings, JSON.stringify(piSandboxSettings(job.cwd, home, job.model.provider, job.preview)));
+    writeFileSync(settings, JSON.stringify(piSandboxSettings(job.cwd, home, job.model.provider, job.preview, docker?.dir)));
     const args = [
       "--print", "--mode", "json", "--no-extensions", "--extension", EXTENSION, "--no-skills", "--no-prompt-templates",
       "--no-context-files", "--no-mcp", "--provider", job.model.provider.name, "--model", job.model.model,
@@ -117,13 +120,14 @@ async function runAuthor(job: HarnessJob): Promise<HarnessResult> {
     const onLine = job.onToolCall && ((l: string) => calls.line(l).forEach(job.onToolCall!));
     // The target's Playwright tests reach a browser outside the sandbox (see browser-server.ts).
     const { code, out, err } = await withBrowserServer(job.cwd, process.env, (browser) =>
-      runCommand(SRT, ["--settings", settings, "-c", ["pi", ...args].map(shellQuote).join(" ")], { ...piEnv(process.env, job.model.provider, home), ...browser }, job.cwd, undefined, onLine));
+      runCommand(SRT, ["--settings", settings, "-c", ["pi", ...args].map(shellQuote).join(" ")], { ...piEnv(process.env, job.model.provider, home), ...docker?.vars, ...browser }, job.cwd, undefined, onLine));
     const stopped = (await pump?.end()) ?? false; // the extension aborts the agent at its next tool result after a stop line
     pump = undefined;
     const r = parsePiOutput(out);
     return { session: r.session, ok: code === 0 && !r.error && !stopped, limitHit: r.limitHit, stopped, costUsd: r.costUsd, tokens: r.tokens, contextTokens: r.contextTokens, text: r.error || code === 0 ? r.text : exitText(code, err) };
   } finally {
     await pump?.end(); // only still set when the run threw
+    await docker?.stop();
     rmSync(tmp, { recursive: true, force: true });
   }
 }

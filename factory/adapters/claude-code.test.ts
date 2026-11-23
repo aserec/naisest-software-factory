@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { HOOKS_DIR, TSX_IMPORT } from "../agents";
 import { sandboxSettings } from "../repo";
 import type { HarnessJob, Provider } from "../seams";
-import { CLAUDE_SETTINGS_PATH, INBOX_HOOK, claudeEnv, buildClaudeArgs, claudeCode, claudeInput, factorySettings, codeEnv, withRootReads, parseStream, toolCalls } from "./claude-code";
+import { CLAUDE_SETTINGS_PATH, INBOX_HOOK, claudeEnv, buildClaudeArgs, claudeCode, claudeInput, factorySettings, codeEnv, withRootReads, parseStream, toolCalls, allowDocker } from "./claude-code";
 
 const load = (f: string) => readFileSync(new URL(`../fixtures/${f}`, import.meta.url), "utf8");
 const teamPlan: Provider = { name: "team-plan", api: "anthropic", keyEnv: "CLAUDE_CODE_OAUTH_TOKEN", models: { "claude-sonnet-5-5": "claude" } };
@@ -341,4 +341,12 @@ test("rootReads denies this checkout's ignored files, keeps run/ readable, and a
   expect(r.denyRead.some((p) => p.endsWith("/.cache"))).toBe(true);
   expect(r.denyRead.some((p) => p.endsWith("/run"))).toBe(false);
   expect(rootReads("/")).toEqual({ allowRead: [], denyRead: [] });
+});
+
+test("an agent with the Docker proxy may run docker and reach the proxy's socket dir; without it, neither", () => {
+  const on = allowDocker(factorySettings({ HOME: "/home/a" }, "/opt/hooks", "/w/run/target", undefined, false, "darwin"), "/tmp/docker-proxy-1");
+  expect(on.sandbox.network.allowUnixSockets).toContain("/tmp/docker-proxy-1");
+  expect(on.permissions.allow).toContain("Bash(docker *)");
+  const off = allowDocker(factorySettings({ HOME: "/home/a" }, "/opt/hooks", "/w/run/target", undefined, false, "darwin"), undefined);
+  expect(off.permissions.allow).not.toContain("Bash(docker *)");
 });

@@ -7,6 +7,7 @@ import { pumpInbox } from "../inbox";
 import { SANDBOX_RULES_PATH, localCorepackHome, rootReads, sandboxDenyRead, testEnv } from "../sandbox";
 import { MAC_LOOKUPS, shellQuote } from "../repo";
 import { withBrowserServer } from "../browser-server";
+import { startDockerProxy, type DockerProxy } from "../docker-proxy";
 import { HARNESS_HOMES, type Harness, type HarnessJob, type HarnessResult, type Provider, type ToolCall } from "../seams";
 import type { UsageLimits } from "../run-events";
 import type { Effort } from "../model-picks";
@@ -59,6 +60,14 @@ export function factorySettings(env: NodeJS.ProcessEnv, hooksDir: string, cwd: s
   // Newer Claude Code names its TMPDIR /tmp/claude-<uid>, so the fixed paths in the file no longer cover tsx's pipe.
   else if (uid !== undefined) settings.sandbox.network.allowUnixSockets.push(`/tmp/claude-${uid}`, `/private/tmp/claude-${uid}`);
   if (platform === "darwin") settings.sandbox.network.allowMachLookup = MAC_LOOKUPS; // file watching, as in sandboxSettings
+  return settings;
+}
+
+// The agent may run docker, which reaches only the factory's Docker proxy: the proxy decides what passes.
+export function allowDocker(settings: any, dockerDir?: string): any {
+  if (!dockerDir) return settings;
+  settings.sandbox.network.allowUnixSockets.push(dockerDir);
+  settings.permissions.allow.push("Bash(docker *)");
   return settings;
 }
 
@@ -186,6 +195,7 @@ export const claudeCode: Harness = {
     let cwd = job.cwd;
     let dir = "";
     let pump: ReturnType<typeof pumpInbox> | undefined;
+    let docker: DockerProxy | undefined;
     try {
       // Without tools there is nothing to read in the target clone, so run in an empty dir.
       if (job.tools === "none") cwd = mkdtempSync(join(tmpdir(), "claude-empty-"));
@@ -193,14 +203,16 @@ export const claudeCode: Harness = {
       const path = join(dir, "settings.json");
       // The inbox file sits in the settings dir, outside the clone, so the agent's own commands cannot write to it.
       const inboxFile = job.inbox ? join(dir, "inbox.jsonl") : undefined;
-      writeFileSync(path, JSON.stringify(withRootReads(factorySettings(process.env, HOOKS_DIR, cwd, inboxFile, job.preview, process.platform, job.tools === "code" ? job.commands : [], process.execPath, process.getuid?.()))));
+      // A local run with tools reaches Docker through the factory's filter (docker-proxy.ts).
+      docker = job.tools === "code" ? await startDockerProxy(cwd, process.env) : undefined;
+      writeFileSync(path, JSON.stringify(allowDocker(withRootReads(factorySettings(process.env, HOOKS_DIR, cwd, inboxFile, job.preview, process.platform, job.tools === "code" ? job.commands : [], process.execPath, process.getuid?.())), docker?.dir)));
       if (job.inbox && inboxFile) pump = pumpInbox(job.inbox, inboxFile);
       const run: ClaudeRun & { tools: "code" | "none" } = { prompt: job.prompt, model: job.model.model, effort: job.model.effort ?? "medium", maxTurns: job.maxTurns, cwd, resumeSessionId: job.resume, tools: job.tools, images: Boolean(job.images?.length) };
       const calls = toolCalls();
       const onLine = job.onToolCall && ((l: string) => calls.line(l).forEach(job.onToolCall!));
       // An agent with tools may run the target's Playwright tests: they reach a browser outside the sandbox (see browser-server.ts).
       const { code, out, err } = await withBrowserServer(job.tools === "code" ? cwd : "", process.env, (browser) =>
-        runCommand("claude", buildClaudeArgs(run, path), { ...claudeEnv(process.env, job.model.provider), ...codeEnv(job, cwd), ...browser }, cwd, run.images ? claudeInput(job.prompt, job.images!) : undefined, onLine));
+        runCommand("claude", buildClaudeArgs(run, path), { ...claudeEnv(process.env, job.model.provider), ...codeEnv(job, cwd), ...docker?.vars, ...browser }, cwd, run.images ? claudeInput(job.prompt, job.images!) : undefined, onLine));
       // The hook stops the agent at its next tool call after a stop line. A run that was stopped is never ok.
       const stopped = (await pump?.end()) ?? false;
       pump = undefined;
@@ -212,6 +224,7 @@ export const claudeCode: Harness = {
       }
     } finally {
       await pump?.end(); // only still set when the run threw
+      await docker?.stop();
       if (dir) rmSync(dir, { recursive: true, force: true });
       if (cwd !== job.cwd) rmSync(cwd, { recursive: true, force: true });
     }
