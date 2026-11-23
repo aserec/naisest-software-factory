@@ -157,6 +157,8 @@ export function gitRepo(dir: string, gitDir: string, url: string, token: string,
     },
     async run(cmd) {
       const r = await sandboxed(cmd, dir, env);
+      // The step's log: a CI job log, or on a local run the copy runStep sends with step_end.
+      process.stdout.write(`$ ${cmd}\n${r.out}${r.out.endsWith("\n") ? "" : "\n"}`);
       return { ok: r.code === 0, output: r.out };
     },
     // HEAD of our git dir stays the base commit. The new commit goes only to the branch on the server.

@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { freePort, gitRepo, sandboxSettings, sh } from "./repo";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -156,6 +156,22 @@ test("gate sandbox allows the Docker proxy's dir, and never the real Docker sock
 test("gate sandbox on macOS lets fs.watch reach FSEvents, so a dev server sees its files", () => {
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "darwin").network.allowMachLookup).toEqual(["com.apple.FSEvents"]);
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "linux").network).not.toHaveProperty("allowMachLookup");
+});
+
+// A local run has no CI job log: the step's log is what the factory process writes, so a command's output must go there.
+test("run writes the command and its output to stdout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "repo-run-"));
+  const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  try {
+    const r = await gitRepo(dir, join(dir, "x.git"), "file:///none", "tok", process.env).run("echo built; echo broke >&2; exit 3");
+    expect(r.ok).toBe(false);
+    const said = out.mock.calls.map((c) => String(c[0])).join("");
+    expect(said).toContain("$ echo built; echo broke >&2; exit 3\n");
+    expect(said).toContain("built");
+    expect(said).toContain("broke");
+  } finally {
+    out.mockRestore();
+  }
 });
 
 test("readFile refuses links and paths that leave the clone", async () => {
