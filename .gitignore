@@ -27,3 +27,7 @@ dist/
 
 # Private words the private-terms test looks for. Listing them in git would publish them.
 /.private-terms
+
+# macOS folder files, and throwaway probes named zz-* (a scratch test or a copy of old code kept only for a comparison).
+.DS_Store
+zz-*
