@@ -1450,6 +1450,13 @@ test("a check-only review after a gate fix that fails blocks after 5 rounds, not
   expect(w.workItemComments.at(-1)).toBe(noteText({ kind: "blocked", reason: "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner", run: "1" }));
   expect(w.record.rounds.review).toBe(5);
 });
+test("a blocked run's run_end carries the reason, so the dashboard can say why", async () => {
+  const w = fakeWorld({ jev1: { risk: "trivial" }, lintFails: 1, reviews: [[B], [B], [B], [B], [], [B]] });
+  const d = (await runBuildPipeline(w)).ctx.dashboard as ReturnType<typeof fakeDashboard>;
+  const end = d.events.find((e) => e.type === "run_end");
+  expect(end?.data).toEqual({ outcome: "blocked", reason: "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner" });
+  expect(runEvent.safeParse(end).success).toBe(true);
+});
 test("a blocking code review tells the open change of a re-run too", async () => {
   const w = fakeWorld({ jev1: { risk: "trivial" }, reviews: [[B], [B], [B], [B], [B]] });
   await w.host.openChange("factory/8-add-a-loading-state", "Add a loading state", "", "8");

@@ -326,6 +326,8 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   const why = approving ? (eventsOfType(data, "decision").at(-1)?.data.reasons ?? []) : [];
   // A run that triage stopped or held says so at the top. A go needs no box: the steps after it show the run.
   const triage = eventsOfType(data, "triage_outcome").at(-1)?.data;
+  // Why the run blocked, in a nutshell: the first paragraph of the factory's reason. A triage block shows its own box above.
+  const blockedWhy = !triage || triage.kind === "go" ? eventsOfType(data, "run_end")[0]?.data.reason?.split(/\n\s*\n/)[0] : undefined;
   const usage = eventsOfType(data, "usage").map((e) => e.data);
   // A person stopped the run, and no one resumed or restarted it since. These events have no step, so no row shows them.
   const control = data.filter((e) => e.type === "stop" || e.type === "resume" || e.type === "restart").at(-1);
@@ -339,6 +341,12 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
         </p>
       )}
       {triage && triage.kind !== "go" && <Verdict outcome={triage} className="-mt-6 mb-6" />}
+      {blockedWhy && (
+        <section className="-mt-6 mb-6 rounded-lg border border-destructive/40 bg-pill-negative px-4 py-3">
+          <h2 className="font-medium text-pill-negative-ink">{t("Blocked because")}</h2>
+          <p className="py-2 text-pretty">{blockedWhy}</p>
+        </section>
+      )}
       {why.length > 0 && (
         <section className="-mt-6 mb-6 rounded-lg border border-pill-warning-ink/20 bg-pill-warning px-4 py-3">
           <h2 className="font-medium text-pill-warning-ink">{t("Waits for you because")}</h2>

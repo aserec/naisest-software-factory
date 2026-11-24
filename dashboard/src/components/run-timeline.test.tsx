@@ -189,6 +189,14 @@ test("a run that waits for approval says so in Now, and Proof shows the review, 
   expect(screen.getByRole("button", { name: /Decision/ }).textContent).toContain("needs approval");
 });
 
+test("a blocked run says why at the top, in the first paragraph of the factory's reason", async () => {
+  const reason = "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner";
+  stream([...events, ev("run_end", "06", { data: { outcome: "blocked", reason } })]);
+  renderWithQuery(<RunTimeline run="r1" state="blocked" />);
+  const heading = await screen.findByRole("heading", { name: "Blocked because" });
+  expect(heading.nextElementSibling?.textContent).toBe("Code review did not pass after 5 rounds.");
+});
+
 test("Proof names the review, checks and rules the run did not send, so a missing proof is not hidden", async () => {
   const only = [ev("run_start", "00"), ev("step_start", "01", { step: "decision" }), ev("decision", "01", { step: "decision", data: { auto: false, reasons: ["merge risk 6 is above the limit of 4"] } })];
   stream(only);

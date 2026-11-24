@@ -5,6 +5,7 @@ import { APP, STUB_PORT } from "../playwright.config";
 
 export const RUN = "run-e2e";
 export const APPROVE_RUN = "run-e2e-approve"; // ticket 8, which waits in needs approval
+export const BLOCKED_RUN = "run-e2e-blocked"; // ticket 11, which code review blocked
 export const MR_URL = "http://localhost/g/demo/-/merge_requests/3";
 export const COOKIE = "authjs.session-token"; // the plain name, because the app runs on http
 
@@ -51,6 +52,7 @@ function events() {
   const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
   const base = { run: RUN, target: "demo", ticket: "7" };
   const approve = { run: APPROVE_RUN, target: "demo", ticket: "8" };
+  const blocked = { run: BLOCKED_RUN, target: "demo", ticket: "11" };
   const step = randomUUID();
   return [
     { id: randomUUID(), ...base, at: at(10), type: "run_start", data: {} },
@@ -68,6 +70,11 @@ function events() {
     { id: randomUUID(), ...approve, at: at(11), step: "decision", type: "decision", data: { auto: false, reasons: ["merge risk 6 is above the limit of 4"], risk: 6, changeUrl: MR_URL } },
     { id: randomUUID(), ...approve, at: at(11), step: "decision", type: "step_end", data: { outcome: "stop" } },
     { id: randomUUID(), ...approve, at: at(11), type: "label_change", data: { to: "needs_approval" } },
+    // Ticket 11: a run that code review blocked. run_end carries the factory's reason.
+    { id: randomUUID(), ...blocked, at: at(30), type: "run_start", data: {} },
+    { id: randomUUID(), ...blocked, at: at(29), step: "code-review", type: "step_start", data: {} },
+    { id: randomUUID(), ...blocked, at: at(25), step: "code-review", type: "step_end", data: { outcome: "next" } },
+    { id: randomUUID(), ...blocked, at: at(25), type: "run_end", data: { outcome: "blocked", reason: "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner" } },
   ];
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { APPROVE_RUN, COOKIE, MR_URL, RUN, sessionToken } from "./seed";
+import { APPROVE_RUN, BLOCKED_RUN, COOKIE, MR_URL, RUN, sessionToken } from "./seed";
 
 test("open the board, a run, and the prepare-patch step in the side panel", async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: COOKIE, value: await sessionToken(), url: baseURL! }]);
@@ -44,6 +44,15 @@ test("a run that needs approval links its merge request and shows both risks; a 
   await page.goto(`/runs/${RUN}`);
   await expect(page.getByRole("heading", { name: "Fix login" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open PR" })).toHaveCount(0);
+});
+
+test("a blocked run says why at the top", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: COOKIE, value: await sessionToken(), url: baseURL! }]);
+  await page.goto(`/runs/${BLOCKED_RUN}`);
+  await expect(page.getByRole("heading", { name: "Blocked because" })).toBeVisible();
+  await expect(page.getByText("Code review did not pass after 5 rounds.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open findings")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("blocked-run.png") });
 });
 
 test("the top bar shows the plan's 5-hour and 7-day usage, and its tooltip the reset times", async ({ page, context, baseURL }) => {

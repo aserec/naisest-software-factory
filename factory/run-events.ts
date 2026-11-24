@@ -51,7 +51,8 @@ const limitWindow = z.object({ used: z.number(), resetsAt: z.string() });
 // A const object, so each event type keeps its own schema type. `satisfies` makes a missing type a compile error.
 export const EVENT_DATA = {
   run_start: z.object({}).passthrough(),
-  run_end: z.object({ outcome: z.enum(["done", "blocked", "needs_info", "restarted", "closed"]) }),
+  // reason: why a blocked run stopped, as the work item comment says it. Older events have none.
+  run_end: z.object({ outcome: z.enum(["done", "blocked", "needs_info", "restarted", "closed"]), reason: field.optional() }),
   step_start: z.object({ prompt: z.string().optional() }).passthrough(),
   // log: the end of the step's output, sent only when no CI job holds it (local-run.sh, the worker).
   step_end: z.object({ outcome: z.enum(["next", "stop", "stopped", "waiting", "error"]), log: field.optional() }),

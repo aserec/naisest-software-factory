@@ -87,8 +87,8 @@ export async function startRun(ctx: StepContext, ref: TicketRef): Promise<StepOu
 
 // The only place run_end is sent. A waiting or stopped run has not ended: the dashboard refuses
 // Stop, Resume and Restart once it saw run_end. ids: another run's IDs, for the poller's restart.
-export function endRun(ctx: StepContext, outcome: "done" | "blocked" | "needs_info" | "restarted" | "closed", ids: RunIds = runIds(ctx)): void {
-  emitFor(ids, ctx, "run_end", { outcome });
+export function endRun(ctx: StepContext, outcome: "done" | "blocked" | "needs_info" | "restarted" | "closed", ids: RunIds = runIds(ctx), reason?: string): void {
+  emitFor(ids, ctx, "run_end", { outcome, ...(reason ? { reason } : {}) });
 }
 
 // The build pipeline, then the finish pipeline from apply on.
@@ -158,7 +158,7 @@ async function applyBlock(ctx: StepContext, reason: string, continuable: boolean
   save(ctx, "blocked", { reason, step: ctx.job ?? ctx.step });
   if (!t.open) await ctx.tracker.reopen(ref); // the change closed it at the merge
   await ctx.tracker.setState(ref, "blocked");
-  endRun(ctx, "blocked");
+  endRun(ctx, "blocked", runIds(ctx), reason);
   await conversation(ctx).write(ref, { kind: "blocked", reason, ...(continuable ? { run: ctx.ci.vars.run ?? "unknown" } : {}) });
   // A block about the code goes on the open change too, where people read the code. No run line there: continuing stays on the work item.
   if (CODE_STEPS.includes(ctx.job ?? ctx.step ?? "")) {
