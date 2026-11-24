@@ -1,4 +1,4 @@
-import type { ControlState } from "software-factory/run-events";
+import type { ControlRequest, ControlState } from "software-factory/run-events";
 import { factoryAuthorized } from "@/server/auth";
 import { getDb } from "@/server/db-instance";
 
@@ -18,7 +18,10 @@ export async function GET(req: Request) {
   // A cancelled stop stays pending (the poller still has to see it), so a pending stop only means "stop" when it is not cancelled.
   // Every pending request goes to the poller: between local runs it also finishes a stop no CI cancel reached.
   const stop = all.some((r) => r.kind === "stop" && !r.doneAt && r.run === q.get("run") && r.outcome !== "cancelled");
-  const requests = all.filter((r) => !r.doneAt || ((r.kind === "restart" || r.kind === "ready") && Date.parse(r.doneAt) > since));
+  // A done Set to Ready names the person behind the factory's ready (readyActor) until a run of the ticket starts after
+  // it: with every slot busy, the ticket can wait hours in Ready.
+  const runAfter = (r: ControlRequest) => db.runs({ target, ticket: r.ticket }).some((s) => s.startedAt > r.doneAt!);
+  const requests = all.filter((r) => !r.doneAt || (r.kind === "restart" && Date.parse(r.doneAt) > since) || (r.kind === "ready" && r.outcome === "done" && !runAfter(r)));
   const { thresholds, factoryFile, language, models } = db.settings(target);
   return Response.json({ switches: db.switches(target), stop, requests, settings: { thresholds, ...(factoryFile ? { factoryFile } : {}), ...(language ? { language } : {}), ...(models ? { models } : {}) } } satisfies ControlState);
 }

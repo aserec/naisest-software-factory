@@ -245,6 +245,16 @@ test("a ready request sets a blocked ticket ready for a trusted person, and the 
   ctx.dashboard = fakeDashboard({ requests: [request("ready", "7", { outcome: "done" })] });
   expect(await pollReady(ctx)).toEqual(["7"]);
 });
+// With one slot busy for hours, a Set to Ready used to stop counting as the person's after 15 minutes, and the ticket sat in Ready.
+test("a Set to Ready done hours ago still starts the ticket as the person's once a slot is free", async () => {
+  const ctx = stoppedCtx([]);
+  ctx.world.tracker.tickets.get("7")!.state = "ready";
+  ctx.tracker.trusted = async (actor) => actor === "ana";
+  ctx.tracker.startedBy = async () => BOT;
+  const hoursAgo = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+  ctx.dashboard = fakeDashboard({ requests: [request("ready", "7", { at: hoursAgo, outcome: "done" })] });
+  expect(await pollReady(ctx)).toEqual(["7"]);
+});
 // A ticket deleted on GitHub: its GraphQL error must refuse the request once, not fail it every minute.
 test("a ready request for a deleted GitHub issue is refused", async () => {
   const ctx = stoppedCtx([]);

@@ -58,8 +58,9 @@ export async function mayStart(ctx: StepContext, actor: string, ticket: Ticket):
   return ticket.marks.includes("watcher") && (await ctx.tracker.isFactory(actor));
 }
 
-// Who set the ticket ready. A ready the factory set in the last 15 minutes is the person's it set it for: a dashboard
-// restart of this ticket, pending or done, else the newest `@factory` request its comment names. mayStart still checks that person.
+// Who set the ticket ready. A ready the factory set is the person's it set it for: a dashboard restart of this ticket in
+// the last 15 minutes, pending or done, else a dashboard Set to Ready, else the newest `@factory` request of the last
+// 15 minutes its comment names. mayStart still checks that person.
 // `restart`: a dashboard restart, which starts a new run instead of continuing a blocked one.
 export async function readyActor(ctx: StepContext, ref: TicketRef, actor: string): Promise<{ actor: string; restart: boolean }> {
   if (!(await ctx.tracker.isFactory(actor))) return { actor, restart: false };
@@ -67,8 +68,9 @@ export async function readyActor(ctx: StepContext, ref: TicketRef, actor: string
   const recent = (at: string) => Date.now() - Date.parse(at) >= 0 && Date.now() - Date.parse(at) <= RESTART_MS; // a future or bad `at` never counts
   const restart = control.requests.find((r) => r.kind === "restart" && r.ticket === ref && (!r.outcome || r.outcome === "done") && recent(r.at));
   if (restart) return { actor: restart.user, restart: true };
-  // A dashboard Set to Ready the poller did: the person who pressed it set the ticket ready.
-  const ready = control.requests.find((r) => r.kind === "ready" && r.ticket === ref && r.outcome === "done" && recent(r.at));
+  // A dashboard Set to Ready the poller did: the person who pressed it set the ticket ready. No time limit: the
+  // ticket may wait hours for a slot. The dashboard sends a done one only until a run of the ticket starts after it.
+  const ready = control.requests.find((r) => r.kind === "ready" && r.ticket === ref && r.outcome === "done");
   if (ready) return { actor: ready.user, restart: false };
   const asked = await conversation(ctx).newest(ref, "readyFor");
   return { actor: asked && recent(asked.at) ? asked.person : actor, restart: false };

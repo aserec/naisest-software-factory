@@ -134,6 +134,18 @@ describe("GET /api/factory/control", () => {
     expect(ids).toContain(recent.id);
     expect(ids).not.toContain(old.id);
   });
+
+  // The factory reads the person behind its own ready from this request, and the ticket may wait hours for a slot.
+  it("keeps a done Set to Ready until a run of the ticket starts after it", async () => {
+    vi.useFakeTimers({ now: new Date("2099-01-02T10:00:00Z"), toFake: ["Date"] });
+    getDb().addEvents([ev("run_start", {}, "rd1"), ev("label_change", { to: "blocked" }, "rd1"), ev("run_end", { outcome: "blocked" }, "rd1")]);
+    const ready = ask("ready", "rd1");
+    await done(ready.id, "done");
+    vi.setSystemTime(new Date("2099-01-02T13:00:00Z"));
+    expect((await state("x")).requests.map((q) => q.id)).toContain(ready.id);
+    getDb().addEvents([ev("run_start", {}, "rd2")]);
+    expect((await state("x")).requests.map((q) => q.id)).not.toContain(ready.id);
+  });
 });
 
 describe("dispatches", async () => {
