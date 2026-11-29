@@ -21,6 +21,8 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
   const changes = first ? getDb().stateChanges([first]) : [];
   // The board is cached for 5 s; without it the page still shows the run, only the triage risk and the change link are missing.
   const item = first && (await getBoard().board().catch(() => [])).find((i) => i.target === first.target && i.ticket === first.ticket);
+  // The board's state belongs to the work item's newest run; an earlier run shows how it ended.
+  const newest = runs[0]?.run === run;
   const changeUrl = summary?.changeUrl;
   // Review findings link their file into the change's diff once the change exists.
   const fileLink = target && summary?.changeUrl ? fileLinkOf(target, summary.changeUrl) : undefined;
@@ -58,7 +60,7 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
         )}
         <span className="font-mono">{run}</span>
       </PageTitle>
-      <RunTimeline run={run} limits={target?.stuckMinutes} risk={{ risk: item?.risk, mergeRisk: summary?.mergeRisk, mergeRiskMax: summary?.mergeRiskMax }} state={item?.state} fileLink={fileLink} earlier={runs.filter((r) => r.run !== run)} changes={changes} merge={{ item, events: first ? getDb().itemEvents(first, [...MERGE_EVENTS]) : [] }} />
+      <RunTimeline run={run} limits={target?.stuckMinutes} risk={{ risk: item?.risk, mergeRisk: summary?.mergeRisk, mergeRiskMax: summary?.mergeRiskMax }} state={newest ? item?.state : undefined} fileLink={fileLink} earlier={runs.filter((r) => r.run !== run)} changes={changes} merge={{ item, events: first ? getDb().itemEvents(first, [...MERGE_EVENTS]) : [] }} />
     </main>
   );
 }

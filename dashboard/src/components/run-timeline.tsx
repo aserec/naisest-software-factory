@@ -16,7 +16,7 @@ import type { RunSummary, StateChange } from "@/server/db";
 import { labelState, runView } from "@/server/run-view";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
 import { RiskPills } from "./board";
-import { STATE } from "@/lib/state";
+import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
 import { EarlierRuns } from "./earlier-runs";
 import { useT } from "./use-preferences";
 import { LoadError, SectionHeading } from "./shell";
@@ -304,7 +304,11 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   // The furthest step reached; the steps after it show as not reached.
   const reached = Math.max(...rows.map((l) => stepIndex(l.start.step)));
   const at = live ? stepIndex(live.start.step) : reached; // the last row can be a review that ran inside the gate
-  const nowText = live ? stepRowName(live, t) : t(state === "needs_approval" ? "Waits for you" : (ended ?? rows.at(-1)?.outcome ?? "—"));
+  // Once the run stopped, Now says the work item's state, as the title badge does: a blocked run set to Ready reads Ready.
+  // Without the board, it says the run's outcome. Either way in that state's color.
+  const word = live ? stepRowName(live, t) : t(state ? (state === "needs_approval" ? "Waits for you" : STATE[state]) : (ended ?? rows.at(-1)?.outcome ?? "—"));
+  const tone = live ? undefined : STATE_TONE[state ?? (ended as FactoryState)];
+  const nowText = <span className={tone && TONE_INK[tone]}>{word}</span>;
   const step = at >= 0 && <span className="ml-2 text-muted-foreground">{t("{n} of {total}", { n: at + 1, total: STEPS.length })}</span>;
   const waited = paused && !view.ended && <span className="ml-2 text-base text-muted-foreground">{t("then waiting {time}", { time: duration((nowMs - last) / 1000) })}</span>;
   const time = (

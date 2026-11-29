@@ -189,6 +189,29 @@ test("a run that waits for approval says so in Now, and Proof shows the review, 
   expect(screen.getByRole("button", { name: /Decision/ }).textContent).toContain("needs approval");
 });
 
+test("an ended run's Now follows the work item's state, in that state's color", async () => {
+  const blocked = [...events, ev("step_end", "05", { step: "code-review", data: { outcome: "blocking" } }), ev("run_end", "06", { data: { outcome: "blocked" } })];
+  const now = () => screen.getByText("Now").nextElementSibling!;
+  stream(blocked);
+  // A person set the blocked work item to Ready, and no new run started yet.
+  renderWithQuery(<RunTimeline run="r1" state="ready" />);
+  await screen.findByRole("button", { name: /Code review/ });
+  expect(now().textContent).toBe("Ready4 of 10");
+  cleanup();
+  stream(blocked);
+  renderWithQuery(<RunTimeline run="r1" state="blocked" />);
+  await screen.findByRole("button", { name: /Code review/ });
+  expect(now().textContent).toBe("Blocked4 of 10");
+  expect(screen.getByText("Blocked").className).toBe("text-pill-negative-ink");
+  cleanup();
+  // Without the board, the run's own outcome shows, in its color.
+  stream(blocked);
+  renderWithQuery(<RunTimeline run="r1" />);
+  await screen.findByRole("button", { name: /Code review/ });
+  expect(now().textContent).toBe("blocked4 of 10");
+  expect(screen.getByText("blocked", { selector: "span" }).className).toBe("text-pill-negative-ink");
+});
+
 test("a blocked run says why at the top, in the first paragraph of the factory's reason", async () => {
   const reason = "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner";
   stream([...events, ev("run_end", "06", { data: { outcome: "blocked", reason } })]);
