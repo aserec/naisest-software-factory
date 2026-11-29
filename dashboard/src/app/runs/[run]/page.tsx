@@ -5,7 +5,7 @@ import { getDb } from "@/server/db-instance";
 import { Badge } from "@/components/ui/badge";
 import { ConflictsBadge } from "@/components/board";
 import { MERGE_EVENTS } from "@/components/merge-problems";
-import { STATE } from "@/lib/state";
+import { STATE, STATE_TONE } from "@/lib/state";
 import { codeHostName, fileLinkOf, getBoard, trackerOf } from "@/server/compose";
 import { readTargets } from "@/server/targets";
 
@@ -36,7 +36,7 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {item?.title ?? (first ? `${first.target} #${first.ticket}` : <Tr text="Run {id}" values={{ id: run }} />)}
             {/* The ticket's board column now; absent when the board did not load. */}
-            {item?.state && <Badge variant="outline"><Tr text={STATE[item.state]} /></Badge>}
+            {item?.state && <Badge variant={STATE_TONE[item.state]}><Tr text={STATE[item.state]} /></Badge>}
             <ConflictsBadge conflicts={summary?.conflicts} />
           </span>
         }
