@@ -75,6 +75,9 @@ claude_settings() { # Also read by Copilot CLI, and by VS Code with chat.useClau
   claude_hook .claude/settings.json PreToolUse jev.sh 'Bash|Write|Edit' 10
   claude_hook .claude/settings.json PostToolUse jev.sh 'Read|Bash|WebFetch' 10
   claude_hook .claude/settings.json UserPromptSubmit jev.sh '' 10
+  # savvy-progress makes subagents call its progress tool alone, one extra call that resends the whole context:
+  # 338 such calls and 41M tokens in 30 days. A value the project already sets wins.
+  merge .claude/settings.json '.enabledPlugins = {"savvy-progress@claude-kit": false} + (.enabledPlugins // {})'
 }
 
 cursor() { # Skills: reads .agents/skills natively. Plugins: workspaceOpen loads .agents/plugins when that folder has any.

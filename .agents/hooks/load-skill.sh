@@ -15,12 +15,20 @@ text=$(
   for f in "$@"; do
     [ -f "$skills/$f" ] || continue
     echo
-    # Drop the frontmatter and the sections from Examples up to Checklist: those stay in the file.
+    # Drop the frontmatter, the Purpose section, the playbook's pointer to its table of mistakes
+    # (load-working-rules.sh prints the table), the sections from Examples up to Checklist,
+    # each "Why:" reason and each "Done when" line: they stay in the file. This text is resent on every call.
     awk 'NR == 1 && /^---$/ { fm = 1; next }
          fm { if (/^---$/) fm = 0; next }
+         /^## (Purpose|Mistakes to watch for)$/ { purpose = 1; next }
+         purpose && /^#/ { purpose = 0 }
+         purpose { next }
          /^## Examples$/ { skip = 1 }
          /^## Checklist$/ { skip = 0 }
-         !skip' "$skills/$f"
+         skip || /^Why:/ || /^Done when/ { next }
+         { sub(/ Why: .*/, "") }
+         /^$/ && blank { next }
+         { blank = /^$/; print }' "$skills/$f"
   done
 )
 command -v jq >/dev/null 2>&1 || { printf '%s\n' "$text"; exit 0; }

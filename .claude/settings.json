@@ -77,5 +77,8 @@
         "matcher": "Bash|Write|Edit"
       }
     ]
+  },
+  "enabledPlugins": {
+    "savvy-progress@claude-kit": false
   }
 }
