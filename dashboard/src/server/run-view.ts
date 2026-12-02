@@ -68,7 +68,7 @@ export function runView({ events, requests = [], newer = false, limits = {}, now
   const pending = requests.filter((r) => !r.doneAt && r.outcome !== "cancelled").map((r) => r.kind);
   const refusal = (kind: Action): string | undefined => {
     if (requests.some((r) => r.kind === kind && !r.doneAt)) return "already requested";
-    // Ready continues a blocked run or answers a question, both after run_end, so it skips the ended check.
+    // Ready starts a new run on a blocked ticket or answers a question, both after run_end, so it skips the ended check.
     if (kind === "ready") {
       if (restarted) return "run already restarted";
       if (pending.length) return "a request is already waiting";

@@ -25,8 +25,8 @@ const read = async (w: Awaited<ReturnType<typeof world>>, note: Note, kind: Para
 // Work items paused before a deploy carry the old plain texts: each still reads back as its kind.
 test("an old note text still reads back", () => {
   const old: [string, Parameters<typeof newestNote>[1], object][] = [
-    ["The factory stopped. A person must look at this.\n\nThe tests failed.\n\nBlocked run: pipeline 7", "blocked", { kind: "blocked", run: "7" }],
-    ["The factory stopped. A person must look at this.\n\nThe tests failed.", "blocked", { kind: "blocked", run: undefined }],
+    ["The factory stopped. A person must look at this.\n\nThe tests failed.\n\nBlocked run: pipeline 7", "blocked", { kind: "blocked" }],
+    ["The factory stopped. A person must look at this.\n\nThe tests failed.", "blocked", { kind: "blocked" }],
     ["The author agent reached its usage limit. The factory tries again every hour and continues this run.\n\nWaiting run: pipeline 8", "waiting", { kind: "waiting", run: "8" }],
     ["A dashboard switch stopped this run. The factory continues it when the switch is on again.\n\nStopped run: pipeline 9\nStopped step: apply\nReason: switch off apply\nChange: 5\nBuild run: 41", "stopped", { kind: "stopped", run: "9", step: "apply", reason: "switch off apply", change: "5", buildRun: "41" }],
     ["The run was stopped from the dashboard by @dev. The pipeline did not stop within 60 seconds, so it was cancelled. Resume is not possible. Use Restart.\n\nReason: pipeline cancelled from the dashboard", "stopped", { kind: "cancelled" }],
@@ -38,7 +38,6 @@ test("an old note text still reads back", () => {
 
 // People see a heading and the sentence; the lines the factory reads back sit in an HTML comment the hosts do not show.
 test("a note shows a heading and hides the lines the factory reads back", () => {
-  expect(noteText({ kind: "blocked", reason: "The tests failed.", run: "7" })).toBe("### 🛑 Blocked\n\n**The factory stopped. A person must look at this.**\n\nThe tests failed.\n\n<!--\nBlocked run: pipeline 7\n-->");
   expect(noteText({ kind: "blocked", reason: "The tests failed." })).toBe("### 🛑 Blocked\n\n**The factory stopped. A person must look at this.**\n\nThe tests failed.");
   expect(noteText({ kind: "cursor", text: "Done.", at: T2 })).toBe(`Done.\n\n<!--\nRequests read up to: ${T2}\n-->`);
   expect(noteText({ kind: "cursor", text: "Done." })).toBe("Done.");
@@ -47,8 +46,7 @@ test("a note shows a heading and hides the lines the factory reads back", () => 
 
 test("a note written through the tracker reads back, per kind", async () => {
   const w = await world();
-  expect(await read(w, { kind: "blocked", reason: "The tests failed.", run: "7" }, "blocked")).toMatchObject({ kind: "blocked", run: "7" });
-  expect(await read(w, { kind: "blocked", reason: "No run." }, "blocked")).toMatchObject({ kind: "blocked", run: undefined }); // the newer block has no run
+  expect(await read(w, { kind: "blocked", reason: "The tests failed." }, "blocked")).toMatchObject({ kind: "blocked" });
   expect(await read(w, { kind: "waiting", run: "8" }, "waiting")).toMatchObject({ kind: "waiting", run: "8" });
   const stop = { run: "9", step: "apply", reason: "switch off apply", change: "5", buildRun: "41" };
   expect(await read(w, { kind: "stopped", ...stop }, "stopped")).toMatchObject({ kind: "stopped", ...stop });
@@ -103,9 +101,9 @@ test("the newest note of a kind wins, by time and not by position in the list", 
 });
 test("a kind of note is not another kind's", async () => {
   const w = await world();
-  await w.conv.write("8", { kind: "blocked", reason: "x", run: "7" });
+  await w.conv.write("8", { kind: "blocked", reason: "x" });
   await w.conv.write("8", { kind: "waiting", run: "8" });
-  expect(await w.conv.newest("8", "blocked")).toMatchObject({ run: "7" });
+  expect(await w.conv.newest("8", "blocked")).toMatchObject({ kind: "blocked" });
   expect(await w.conv.newest("8", "stopped")).toBeUndefined();
 });
 

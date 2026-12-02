@@ -48,7 +48,7 @@ export interface StepContext {
 export type StepOutcome =
   | { kind: "next" }
   | { kind: "ended" } // the step ended the run itself: it asked a person, closed a duplicate or started nothing
-  | { kind: "blocked"; reason: string; continuable?: boolean }
+  | { kind: "blocked"; reason: string }
   | { kind: "waiting"; step: PausableStep; session?: string; commands?: FactoryCommands; network?: true }
   | { kind: "stopped"; step: PausableStep; session?: string; reason: string; change?: ChangeRef; commands?: FactoryCommands }
   | { kind: "closed"; ref: TicketRef; closed: Closed };
@@ -361,7 +361,7 @@ export async function runStep(
   // Do not leave the ticket stuck in a running state. A block needs a ticket; without one it throws and we go on.
   const fail = async (e: unknown) => {
     emit(ctx, "error", { message: errText(e, 500) });
-    await applyOutcome(ctx, block(`The \`${name}\` step failed:\n\n\`\`\`\n${errText(e, 500)}\n\`\`\``, { continuable: false })).catch(() => {});
+    await applyOutcome(ctx, block(`The \`${name}\` step failed:\n\n\`\`\`\n${errText(e, 500)}\n\`\`\``)).catch(() => {});
   };
   let result: StepOutcome;
   try {

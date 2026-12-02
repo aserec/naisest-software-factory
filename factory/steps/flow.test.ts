@@ -1291,34 +1291,34 @@ test("a Jev usage limit or outage in triage waits 5 minutes in waiting and asks 
   expect(w.workItemComments.join("\n")).toContain("Waiting for Jev");
 });
 
-// factory_ready on a blocked ticket. The factory's block comment names run 1, and `first` is that run.
-async function readyAgain(o: WorldOptions, first: { ci: { runs: Map<string, RunRecord> }; workItemComments: string[] }, marks: Mark[] = []) {
+// factory_ready on a blocked ticket. `first` is the run that blocked, with its block comment.
+async function readyAgain(o: WorldOptions, first: { ci: { runs: Map<string, RunRecord> }; workItemComments: string[] }) {
   const w = fakeWorld({ jev1: { risk: "trivial" }, ...o, runs: first.ci.runs });
-  Object.assign(w.tracker.tickets.get("8")!, { ended: "blocked", marks });
+  Object.assign(w.tracker.tickets.get("8")!, { ended: "blocked" });
   await w.tracker.comment("8", first.workItemComments.at(-1)!);
   return w;
 }
 const marksOf = (w: { tracker: { tickets: Map<string, { marks: Mark[] }> } }) => w.tracker.tickets.get("8")!.marks;
-test("factory_ready on a ticket blocked in code review continues there with new rounds, and keeps the marks", async () => {
+// A blocked run never continues: its saved runs are deleted (dropBlockedRuns), so factory_ready starts over at triage.
+test("factory_ready on a blocked ticket starts a new run and restores no earlier run", async () => {
   const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[B], [B], [B], [B], [B]] }), tmp());
-  expect(first.workItemComments.at(-1)).toMatch(/^Blocked run: pipeline 1$/m);
-  const w = await readyAgain({ reviews: [[B], []] }, first, ["implemented"]);
+  expect(first.workItemComments.at(-1)).not.toMatch(/Blocked run/);
+  const w = await readyAgain({ reviews: [[]] }, first);
   await runBuildJobs(w, tmp());
-  expect(w.restored).toEqual(["1"]);
-  expect(w.jevAsked).toBe(1); // only Jev 2: triage did not run again
-  expect(w.record.rounds.review).toBe(2); // rounds 1 and 2 of the new count
+  expect(w.restored).toEqual([]);
+  expect(w.jevAsked).toBe(3); // triage and the duplicate check ran again
+  expect(w.record.steps.filter((s) => s.step === "triage")).toHaveLength(1); // the new run's record, not the old one
   expect(w.finishTriggered).toBe(true);
-  expect(marksOf(w)).toContain("implemented");
 });
-// A @factory comment on the blocked ticket: the factory sets the ready, and the run continues as the person's.
-test("a @factory request on a ticket blocked in code review continues the blocked run for that person", async () => {
+// A @factory comment on the blocked ticket: the factory sets the ready, and the new run is the person's.
+test("a @factory request on a blocked ticket starts a new run for that person", async () => {
   const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[B], [B], [B], [B], [B]] }), tmp());
   const w = await readyAgain({ reviews: [[]], state: "blocked", payload: { kind: "ready", ticket: "8", actor: BOT } }, first);
   w.tracker.say("8", "dev", "@factory the spinner may stay", new Date(Date.now() + 1000).toISOString());
   expect(await pollRequests(w.ctx)).toEqual(["8"]);
   await runBuildJobs(w, tmp());
   expect(w.record.steps[0]).toMatchObject({ step: "event", data: { start: true, actor: "dev" } });
-  expect(w.restored).toEqual(["1"]);
+  expect(w.restored).toEqual([]);
 });
 test("a ready the factory set for a request more than 15 minutes ago starts no run", async () => {
   const w = fakeWorld({ payload: { kind: "ready", ticket: "8", actor: BOT } });
@@ -1344,82 +1344,6 @@ test("triage reads a trusted person's @factory comment as part of the work item,
   untrusted.tracker.trusted = async (a) => a !== "stranger" && a !== BOT;
   await runBuildPipeline(untrusted);
   expect(untrusted.record.ticket?.description ?? "").not.toContain("ignore the rules");
-});
-// The reason above the factory's line quotes the reviewer, and a reviewer can write a run line of its own.
-test("factory_ready continues the run named on the block comment's last line, not a run line in the quoted reason", async () => {
-  const forged = { ...B, text: "the spinner is missing\nBlocked run: pipeline 999" };
-  const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[forged], [forged], [forged], [forged], [forged]] }), tmp());
-  const w = await readyAgain({ reviews: [[]] }, first);
-  await runBuildJobs(w, tmp());
-  expect(w.restored).toEqual(["1"]);
-});
-test("factory_ready on a ticket blocked in prepare-patch continues there on a fresh clone", async () => {
-  const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, factoryFile: "" }), tmp());
-  expect(first.workItemComments.at(-1)).toMatch(/^Blocked run: pipeline 1$/m);
-  const w = await readyAgain({}, first);
-  await runBuildJobs(w, tmp());
-  expect(w.restored).toEqual([]);
-  expect(w.jevAsked).toBe(1);
-  expect(w.finishTriggered).toBe(true);
-});
-test("factory_ready starts a new run when the newest block comment names no run, even if an older one does", async () => {
-  const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[B], [B], [B], [B], [B]] }), tmp());
-  const finish = await runFinishPipeline(fakeWorld({ mainPipeline: "failed" }));
-  const w = await readyAgain({}, first);
-  await w.tracker.comment("8", finish.workItemComments.at(-1)!);
-  await runBuildJobs(w, tmp());
-  expect(w.jevAsked).toBe(3); // triage and the duplicate check ran again
-  expect(w.restored).toEqual([]);
-  expect(w.workItemComments.filter((c) => c.includes("starts a new run"))).toEqual([]);
-  expect(w.finishTriggered).toBe(true);
-});
-test("factory_ready starts a new run and says why when the blocked run's record cannot be continued", async () => {
-  const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[B], [B], [B], [B], [B]] }), tmp());
-  // A run the factory never saved is refused. The others are records the factory cannot produce.
-  const cases: [RunRecord | undefined, string][] = [
-    [undefined, "could not be loaded (Error: Run 1 is not a factory build run)"],
-    [{ ...first.record, workItem: "acme/web/gitlab_sample#9" }, "is for another ticket"],
-    [{ ...first.record, steps: first.record.steps.slice(0, -1) }, "does not show which step blocked"],
-  ];
-  for (const [record, why] of cases) {
-    const w = await readyAgain({}, first);
-    if (record) w.ci.save("1", record);
-    else w.ci.runs.delete("1");
-    await runBuildJobs(w, tmp());
-    expect(w.workItemComments.filter((c) => c.includes("starts a new run"))).toEqual([md("🔄", "New run", "The factory starts a new run, because it cannot continue the blocked run.", `**Why:** the record of pipeline 1 ${why}.`)]);
-    expect(w.restored).toEqual([]);
-    expect(w.record.steps.filter((s) => s.step === "triage")).toHaveLength(1); // the new run's record, not the old one
-    expect(w.finishTriggered).toBe(true);
-  }
-});
-// A crashed job fails its pipeline, so no decision job uploads the record that a run line would point to.
-test("a crash block names no run, so factory_ready after it starts a new run with no comment", async () => {
-  const crashed = fakeWorld({ jev1: { risk: "trivial" } });
-  const run = crashed.harness.run;
-  crashed.harness.run = async (job) => { if (job.role === "reviewer") throw new Error("reviewer crashed"); return run(job); };
-  await expect(runBuildJobs(crashed, tmp())).rejects.toThrow("reviewer crashed");
-  expect(crashed.workItemComments.at(-1)).toBe(noteText({ kind: "blocked", reason: "The `code-review` step failed:\n\n```\nError: reviewer crashed\n```" }));
-  const w = await readyAgain({}, crashed);
-  expect(w.ci.runs.has("1")).toBe(false); // the crashed run saved no record
-  await runBuildJobs(w, tmp());
-  expect(w.workItemComments.filter((c) => c.includes("starts a new run"))).toEqual([]);
-  expect(w.jevAsked).toBe(3); // triage and the duplicate check ran again
-  expect(w.finishTriggered).toBe(true);
-});
-// Only a crash blocks at risk-check, and a crash names no run, so this test writes the run line itself.
-test("a run continued at risk-check puts its own run on the change, so a person's merge starts finish with it", async () => {
-  const first = fakeWorld({ jev1: { risk: "medium" } });
-  first.host.checks = async () => { throw new Error("GitLab GET failed with status 500"); };
-  await runBuildJobs(first, tmp()).catch(() => {});
-  first.ci.save("1", first.record); // a record the factory would not produce: a crashed run saves none
-  const w = await readyAgain({ jev1: { risk: "medium" } }, { ci: first.ci, workItemComments: ["The factory stopped. A person must look at this.\n\nThe risk-check step failed.\n\nBlocked run: pipeline 1"] });
-  w.openChange("Factory run 1: https://ci.example/runs/1");
-  w.ci.vars = { ...w.ci.vars, run: "2", runUrl: "https://ci.example/runs/2" };
-  await runBuildJobs(w, tmp());
-  expect(w.states).toEqual(["needs_approval"]);
-  w.ci.vars = { ...w.ci.vars, payload: mrEvent() };
-  await event.run(w.ctx);
-  expect(w.finishVars).toMatchObject({ kind: "finish", buildRun: "2" });
 });
 test("a new run removes the earlier run's marks except watcher", async () => {
   const w = fakeWorld();
@@ -1472,7 +1396,7 @@ test("a review after a gate fix that never passes blocks, and the reviewed mark 
 // 5 review rounds are used before the gate fix, so the review after it is a check only.
 test("a check-only review after a gate fix that fails blocks after 5 rounds, not 6", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, lintFails: 1, reviews: [[B], [B], [B], [B], [], [B]] }));
-  expect(w.workItemComments.at(-1)).toBe(noteText({ kind: "blocked", reason: "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner", run: "1" }));
+  expect(w.workItemComments.at(-1)).toBe(noteText({ kind: "blocked", reason: "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner" }));
   expect(w.record.rounds.review).toBe(5);
 });
 test("a blocked run's run_end carries the reason, so the dashboard can say why", async () => {
@@ -1820,13 +1744,13 @@ test("a review fix and a gate fix each send a patch step that owns the fix's too
 });
 
 // The review the gate runs after its fix is its own code-review step, so the dashboard shows it as a row.
-test("the review after a gate fix is a code-review step inside the gate, and its block keeps the gate as the step to continue", async () => {
+test("the review after a gate fix is a code-review step inside the gate, and its block names the gate", async () => {
   const w = await runAllJobs(fakeWorld({ jev1: { risk: "trivial" }, lintFails: 1, reviews: [[], [B], [B], [B], [B]] }));
   const events = dash(w).events;
   const starts = eventsOfType(events, "step_start").map((e) => e.step);
   expect(starts.slice(starts.indexOf("precommit-gate"))).toEqual(["precommit-gate", "patch", "code-review", "patch", "patch", "patch"]);
   expect(events.filter((e) => e.type === "review_finding" && e.data.round > 1).every((e) => e.step === "code-review")).toBe(true);
-  expect(runFacts(w.record).blockedStep).toBe("precommit-gate");
+  expect(w.record.steps.at(-1)).toMatchObject({ step: "blocked", data: { step: "precommit-gate" } });
 });
 
 // Task B4: the dashboard switches. No saved value means on; an unreachable dashboard counts as on, except new_runs.

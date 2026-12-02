@@ -96,7 +96,7 @@ export { STEPS };
 // Plain strings: callers ask with CI job names, which are not all run steps.
 export const BUILD_STEPS: readonly string[] = STEPS.slice(0, STEPS.indexOf("apply"));
 export const FINISH_STEPS: readonly string[] = STEPS.slice(STEPS.indexOf("apply"));
-// A ready on a blocked ticket continues the run at one of these jobs. A block anywhere else starts a new run.
+// The jobs the hourly retry can run again after a network outage (withNetworkRetry). Any other job blocks.
 export const CONTINUABLE = BUILD_STEPS.slice(2);
 const CODE_STEPS: readonly string[] = STEPS.slice(STEPS.indexOf("prepare-patch"));
 
@@ -107,9 +107,8 @@ export function doneBeforeResume(ctx: StepContext, name: string): boolean {
 }
 
 // The outcomes a step returns to pause or block its run. applyOutcome makes their writes.
-// continuable false: this pipeline fails, so its record never uploads and the comment names no run.
-// Without continuable, a block can continue when its job can (CONTINUABLE).
-export const block = (reason: string, o: { continuable?: boolean } = {}): StepOutcome => ({ kind: "blocked", reason, ...o });
+// A blocked run never continues: factory_ready starts a new run, and the runner deletes the ticket's saved runs (dropBlockedRuns).
+export const block = (reason: string): StepOutcome => ({ kind: "blocked", reason });
 // The agent hit a usage limit: keep the session so a later run can resume it.
 export const waiting = (step: PausableStep, session: string, commands?: FactoryCommands): StepOutcome => ({ kind: "waiting", step, session, commands });
 // The network stayed down through every try: the hourly retry runs the step again, with the run's newest session.
@@ -125,7 +124,7 @@ export async function applyOutcome(ctx: StepContext, o: StepOutcome): Promise<St
     case "ended":
       return o;
     case "blocked":
-      await applyBlock(ctx, o.reason, o.continuable ?? CONTINUABLE.includes(ctx.job ?? ctx.step ?? ""));
+      await applyBlock(ctx, o.reason);
       return o;
     case "waiting": {
       // The hourly retry reads the note.
@@ -152,15 +151,15 @@ export async function applyOutcome(ctx: StepContext, o: StepOutcome): Promise<St
 }
 
 // Stop the run for a person: state, comment, assign, notice.
-async function applyBlock(ctx: StepContext, reason: string, continuable: boolean): Promise<void> {
+async function applyBlock(ctx: StepContext, reason: string): Promise<void> {
   const ref = ticketRef(ctx);
   const t = await ctx.tracker.ticket(ref);
   save(ctx, "blocked", { reason, step: ctx.job ?? ctx.step });
   if (!t.open) await ctx.tracker.reopen(ref); // the change closed it at the merge
   await ctx.tracker.setState(ref, "blocked");
   endRun(ctx, "blocked", runIds(ctx), reason);
-  await conversation(ctx).write(ref, { kind: "blocked", reason, ...(continuable ? { run: ctx.ci.vars.run ?? "unknown" } : {}) });
-  // A block about the code goes on the open change too, where people read the code. No run line there: continuing stays on the work item.
+  await conversation(ctx).write(ref, { kind: "blocked", reason });
+  // A block about the code goes on the open change too, where people read the code.
   if (CODE_STEPS.includes(ctx.job ?? ctx.step ?? "")) {
     const change = await ctx.codeHost.changeOfTicket(ref);
     if (change?.open) await conversation(ctx).writeOnChange(change.ref, { kind: "blocked", reason });
@@ -187,7 +186,7 @@ export async function closedNow(ctx: StepContext, ref: TicketRef, states: Factor
 // A closed work item ends the run quietly: its open change is closed, then its state is removed. A change closed
 // without a merge, while the work item is open, blocks the run. ctx: the ticket's own context (ticketRef).
 async function endClosed(ctx: StepContext, ref: TicketRef, closed: Closed): Promise<StepOutcome> {
-  if (!closed.ticket) return applyOutcome(ctx, block(`The merge request ${closed.url} was closed without a merge${closed.closedBy ? ` by ${closed.closedBy}` : ""}.`, { continuable: false }));
+  if (!closed.ticket) return applyOutcome(ctx, block(`The merge request ${closed.url} was closed without a merge${closed.closedBy ? ` by ${closed.closedBy}` : ""}.`));
   if (closed.change?.open) {
     await ctx.codeHost.commentChange(closed.change.ref, md("🚫", "Change closed", `This merge request was closed because a person closed work item #${ref}.`));
     await ctx.codeHost.closeChange(closed.change.ref);
@@ -237,12 +236,11 @@ export async function startStopped(ctx: StepContext, ref: TicketRef, note: Extra
 }
 
 // Where the loaded record of buildRun continues for this work item, or why it cannot. A paused (waiting or stopped)
-// run continues at the step that paused, with its session; a blocked run at the job that blocked.
-function continuePoint(ctx: StepContext, ref: TicketRef, buildRun: string, kind: "paused" | "blocked"): { at: string; sessionId?: string } | { why: string } {
+// run continues at the step that paused, with its session.
+function continuePoint(ctx: StepContext, ref: TicketRef, buildRun: string): { at: string; sessionId?: string } | { why: string } {
   const f = facts(ctx);
   const why = f.cannotContinue(`${ctx.target.projectPath}#${ref}`, buildRun);
   if (why) return { why };
-  if (kind === "blocked") return f.blockedStep && CONTINUABLE.includes(f.blockedStep) ? { at: f.blockedStep } : { why: `the record of pipeline ${buildRun} does not show which step blocked` };
   const p = f.paused;
   // A run a switch stopped, or one that waited out the network before any agent ran, has no session: that step starts afresh.
   if (!p || !(p.sessionId || p.switchOff || p.network)) return { why: `the record of pipeline ${buildRun} has no saved session` };
@@ -265,7 +263,7 @@ export async function resume(ctx: StepContext, ref: TicketRef, buildRun: string)
   const noStart = (reason: string) => (save(ctx, "event", { start: false, reason, ticket: ref }), ENDED);
   const state = (await ctx.tracker.ticket(ref)).state;
   if (state !== "waiting" && state !== "stopped") return noStart("not-waiting");
-  const point = continuePoint(ctx, ref, buildRun, "paused");
+  const point = continuePoint(ctx, ref, buildRun);
   if ("why" in point) return block(`The factory could not resume this run: ${point.why}. Add factory_ready to start again.`);
   // This ticket is waiting, so it is one of the active runs already.
   if ((await activeRuns(ctx)) - 1 >= maxRuns(ctx)) return noStart("repo-full");
@@ -296,28 +294,4 @@ export async function resumeOnCommand(ctx: StepContext, ref: TicketRef, actor: s
     return block(`The factory could not resume this run: the record of pipeline ${buildRun} could not be loaded (${errText(err)}). Add factory_ready to start again.`);
   }
   return resume(ctx, ref, buildRun);
-}
-
-// A person set a blocked ticket ready again: continue the run at the job that blocked. Undefined: start a new run.
-export async function continueBlocked(ctx: StepContext, e: Extract<FactoryEvent, { kind: "ready" }>): Promise<StepOutcome | undefined> {
-  const buildRun = (await conversation(ctx).newest(e.ticket, "blocked"))?.run;
-  if (!buildRun) return undefined;
-  const fresh = ctx.record;
-  let point: ReturnType<typeof continuePoint>;
-  try {
-    ctx.record = await ctx.ci.buildRecord(buildRun);
-    point = continuePoint(ctx, e.ticket, buildRun, "blocked");
-  } catch (err) {
-    point = { why: `the record of pipeline ${buildRun} could not be loaded (${errText(err)})` };
-  }
-  if ("why" in point) {
-    ctx.record = fresh;
-    await ctx.tracker.comment(e.ticket, md("🔄", "New run", `The factory starts a new run, because it cannot continue the blocked run.`, `**Why:** ${point.why}.`));
-    return undefined;
-  }
-  // The blocked job starts its rounds again. The gate job runs code review too.
-  if (point.at === "code-review" || point.at === "precommit-gate") ctx.record = { ...ctx.record, rounds: { review: 0, gate: 0 } };
-  // prepare-patch starts on a fresh clone, so a half-done edit never picks the .factory.yml commands.
-  if (point.at !== "prepare-patch") await ctx.ci.restoreRun(buildRun);
-  return continueAt(ctx, e.ticket, point.at, { actor: e.actor, fromPipeline: buildRun });
 }

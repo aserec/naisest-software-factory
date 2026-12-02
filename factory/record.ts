@@ -131,7 +131,6 @@ export function runFacts(r: RunRecord) {
     mergedSha: applied && "sha" in applied ? applied.sha : undefined,
     // The last step, if a stopped or waiting step outcome saved it: where and how the run paused.
     paused: pause?.limit || pause?.stopped ? { step: end!.step, ...pause } : undefined,
-    blockedStep: end?.step === "blocked" ? (end.data as StepData["blocked"]).step : undefined, // the job that blocked the run
     // Why this record cannot continue for this work item, or undefined if it can.
     cannotContinue(workItem: string, buildRun: string): string | undefined {
       if (r.workItem !== workItem) return `the record of pipeline ${buildRun} is for another ticket`;

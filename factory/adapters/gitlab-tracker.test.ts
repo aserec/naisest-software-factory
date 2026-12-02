@@ -99,7 +99,7 @@ describe("tickets", () => {
     expect(last()).toMatchObject({ method: "PUT", url: "/projects/7/issues/8" });
     expect(last().body).toEqual({ remove_labels: "factory_risk_high" });
   });
-  // A person adds factory_ready to a blocked item: the event step continues the blocked run.
+  // A person adds factory_ready to a blocked item: the event step starts a new run.
   test("ready next to an ended run's label reads as ready, and names the ended state", async () => {
     routes["/projects/7/issues/8"] = { body: issue({ labels: ["factory_blocked", "factory_ready"] }) };
     expect(await tracker().ticket("8")).toMatchObject({ state: "ready", ended: "blocked" });

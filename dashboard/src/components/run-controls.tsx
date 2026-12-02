@@ -24,7 +24,7 @@ const ASK: Record<Action, string> = {
   stop: "The running step ends. If it does not stop within a minute, the factory cancels its CI run.",
   resume: "The run continues at the stopped step with its saved record and session.",
   restart: "The run ends as blocked and a new run starts from the beginning.",
-  ready: "The factory sets the work item to Ready in your name. A blocked run continues where it stopped.",
+  ready: "The factory sets the work item to Ready in your name. A blocked ticket starts a new run.",
 };
 const NAME: Record<Action, string> = { stop: "Stop", resume: "Resume", restart: "Restart", ready: "Set to Ready" };
 const TITLE: Record<Action, string> = { stop: "Stop this run?", resume: "Resume this run?", restart: "Restart this run?", ready: "Set the work item to Ready?" };

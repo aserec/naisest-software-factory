@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import type { QueuedRun } from "./adapters/local-ci";
 import { FACTORY_ROOT, SECRET_DIR, STATE_DIR } from "./repo";
 import { BUILD_STEPS } from "./steps/run";
-import { handler, improveDue, KEEP_RUNS_DAYS, machineHost, nextId, pruneRuns, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
+import { dropBlockedRuns, handler, improveDue, KEEP_RUNS_DAYS, machineHost, nextId, pruneRuns, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "worker-"));
 const base = { GL_TOKEN: "glpat-x", FACTORY_DASHBOARD_TOKEN: "dash", TENSORX_API_KEY: "tx" };
@@ -210,10 +210,10 @@ test("runShort fix passes the plan, accepts an empty target and returns the exit
 });
 
 // A saved run as the worker leaves it: run/record.json with its ticket, and `ok` for a build run whose decision passed.
-function savedRun(runs: string, id: string, workItem: string, ok: boolean, daysOld = 0) {
+function savedRun(runs: string, id: string, workItem: string, ok: boolean, daysOld = 0, lastStep = "decision") {
   const dir = join(runs, id);
   mkdirSync(join(dir, "run"), { recursive: true });
-  writeFileSync(join(dir, "run", "record.json"), JSON.stringify({ workItem }));
+  writeFileSync(join(dir, "run", "record.json"), JSON.stringify({ workItem, steps: [{ step: "event" }, { step: lastStep }] }));
   if (ok) writeFileSync(join(dir, "ok"), "");
   const t = new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000);
   utimesSync(dir, t, t);
@@ -245,6 +245,24 @@ test("pruneRuns keeps a run a queued run or the caller names, and drops a ticket
   writeFileSync(join(queue, "2-b.json"), "not json");
   expect(pruneRuns(runs, queue, new Date(), ["2"]).sort()).toEqual(["4"]);
   expect(readdirSync(runs).sort()).toEqual(["1", "2", "3", "5"]);
+});
+
+// A blocked run never continues, so nothing reads the saved runs of its ticket again.
+test("dropBlockedRuns deletes every run of a ticket whose newest run ended blocked, except one a queued run names", () => {
+  const runs = tmp(), queue = tmp();
+  savedRun(runs, "1", "g/r#58", true);
+  savedRun(runs, "2", "g/r#58", true);
+  savedRun(runs, "3", "g/r#58", true, 0, "blocked");
+  savedRun(runs, "4", "g/r#140", true, 0, "blocked");
+  savedRun(runs, "5", "g/r#140", true); // ready again after the block: the newest run did not block
+  savedRun(runs, "6", "g/r#77", true);
+  savedRun(runs, "7", "g/r#77", true, 0, "blocked");
+  writeFileSync(join(queue, "1-a.json"), JSON.stringify({ kind: "finish", target: "t", ticket: "77", buildRun: "6" }));
+  expect(dropBlockedRuns(runs, queue).sort()).toEqual(["1", "2", "3", "7"]);
+  expect(readdirSync(runs).sort()).toEqual(["4", "5", "6"]);
+  // pruneRuns drops them too, also the run the caller names, which is the run that just blocked.
+  savedRun(runs, "8", "g/r#140", true, 0, "blocked");
+  expect(pruneRuns(runs, queue, new Date(), ["8"]).sort()).toEqual(["4", "5", "8"]);
 });
 
 test("a saved run deletes the older runs of its ticket", async () => {

@@ -3,7 +3,7 @@ import { buildRunOf } from "./change-text";
 import { answerRequests, requestRound } from "./requests";
 import { ENDED, isMain, runStep, save, switchOn, type StepContext, type StepOutcome } from "./context";
 // The start rules sit in run.ts: run.ts cannot import this file, whose isMain line runs at load.
-import { activeRuns, continueBlocked, decideStart, maxRuns, mayStart, readyActor, resume, resumeOnCommand, startRun } from "./run";
+import { activeRuns, decideStart, maxRuns, mayStart, readyActor, resume, resumeOnCommand, startRun } from "./run";
 
 // Caller side of decideStart's contract: CI runs this job in a resource_group, the state is read live,
 // and the running state is set before the job ends.
@@ -76,11 +76,6 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
     openBlockers: (await ctx.tracker.openBlockers(e.ticket)).length,
     epic: t.epic,
   });
-  // A dashboard restart asks for a new run, so it never continues an older blocked run.
-  if (decision.start && t.ended === "blocked" && !ready.restart) {
-    const r = await continueBlocked(ctx, e);
-    if (r) return r;
-  }
   ctx.record = { ...ctx.record, workItem: `${ctx.target.projectPath}#${e.ticket}` };
   save(ctx, "event", { ticket: e.ticket, actor: e.actor, ...decision });
   if (!decision.start) return ENDED;

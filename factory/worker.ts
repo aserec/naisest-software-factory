@@ -293,39 +293,65 @@ export function nextId(runsDir = RUNS_DIR): string {
 // says so on the ticket, and factory_ready starts the ticket again.
 export const KEEP_RUNS_DAYS = 30;
 
+// The runs a queued run names: it reads them when it starts.
+function queuedRuns(queueDir: string): Set<string> {
+  const named = new Set<string>();
+  if (!existsSync(queueDir)) return named;
+  for (const f of readdirSync(queueDir).filter((n) => n.endsWith(".json"))) {
+    try {
+      const q = JSON.parse(readFileSync(join(queueDir, f), "utf8"));
+      if (q.buildRun) named.add(String(q.buildRun));
+    } catch {
+      // takeQueue moves a bad file aside
+    }
+  }
+  return named;
+}
+// The saved run ids, newest first, each with its ticket (record.json's workItem) and whether its record ends blocked.
+function savedRuns(runsDir: string): { id: string; ticket: string; blocked: boolean }[] {
+  if (!existsSync(runsDir)) return [];
+  return readdirSync(runsDir)
+    .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n)).isDirectory())
+    .sort((a, b) => Number(b) - Number(a))
+    .map((id) => {
+      try {
+        const r = loadRecord(join(runsDir, id, RUN_DIR));
+        return { id, ticket: r.workItem ?? "", blocked: r.steps?.at(-1)?.step === "blocked" };
+      } catch {
+        return { id, ticket: `run ${id}`, blocked: false }; // a run with no readable record is a ticket of its own
+      }
+    });
+}
+
+// A blocked run never continues: factory_ready starts a new run. So a ticket whose newest saved run ended blocked
+// loses all its saved runs, except one a queued run names. local-run.sh calls this after each run; pruneRuns too.
+// Returns the deleted run ids.
+export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): string[] {
+  const queued = queuedRuns(queueDir);
+  const runs = savedRuns(runsDir);
+  const blocked = new Set<string>(), seen = new Set<string>();
+  for (const r of runs) {
+    if (seen.has(r.ticket)) continue;
+    seen.add(r.ticket);
+    if (r.blocked) blocked.add(r.ticket);
+  }
+  const gone = runs.filter((r) => blocked.has(r.ticket) && !queued.has(r.id)).map((r) => r.id);
+  for (const id of gone) rmSync(join(runsDir, id), { recursive: true, force: true });
+  return gone;
+}
+
 // Each saved run is a whole clone of the target (1-2 GB), so the runs dir must not keep them all. Per ticket
 // (record.json's workItem) the newest run stays, and the newest build run marked ok, the only one a resume, a
 // request round or a finish run reads. A run a queued run names, and the runs in keep, stay too. Every other run
-// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. Files such as last-id and improve-* stay.
-// Returns the deleted run ids.
+// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. A blocked ticket's runs all go (dropBlockedRuns),
+// also one in keep. Files such as last-id and improve-* stay. Returns the deleted run ids.
 export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Date(), keep: string[] = []): string[] {
-  if (!existsSync(runsDir)) return [];
-  const kept = new Set(keep);
-  if (existsSync(queueDir)) {
-    for (const f of readdirSync(queueDir).filter((n) => n.endsWith(".json"))) {
-      try {
-        const q = JSON.parse(readFileSync(join(queueDir, f), "utf8"));
-        if (q.buildRun) kept.add(String(q.buildRun));
-      } catch {
-        // takeQueue moves a bad file aside
-      }
-    }
-  }
-  const runs = readdirSync(runsDir)
-    .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n)).isDirectory())
-    .sort((a, b) => Number(b) - Number(a)); // newest first
+  const gone = dropBlockedRuns(runsDir, queueDir);
+  const kept = new Set([...keep, ...queuedRuns(queueDir)]);
   const newest = new Set<string>(), newestOk = new Set<string>();
   const old = now.getTime() - KEEP_RUNS_DAYS * 24 * 60 * 60 * 1000;
-  const gone: string[] = [];
-  for (const r of runs) {
+  for (const { id: r, ticket } of savedRuns(runsDir)) {
     const dir = join(runsDir, r);
-    let ticket = "";
-    try {
-      ticket = loadRecord(join(dir, RUN_DIR)).workItem ?? "";
-    } catch {
-      // a run with no readable record is a ticket of its own
-      ticket = `run ${r}`;
-    }
     const ok = existsSync(join(dir, "ok"));
     let stays = kept.has(r);
     if (!newest.has(ticket)) {

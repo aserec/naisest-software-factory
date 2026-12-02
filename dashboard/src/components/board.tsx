@@ -368,7 +368,7 @@ function SetAllReady({ state, items }: { state: FactoryState; items: BoardItem[]
           </Button>
         }
         title={t("Set every work item in {group} to Ready?", { group: t(STATE[state]) })}
-        description={[t("The factory sets each work item to Ready in your name. A blocked run continues where it stopped."), skipped ? t("{n} with no run on this factory are skipped.", { n: skipped }) : ""].filter(Boolean).join(" ")}
+        description={[t("The factory sets each work item to Ready in your name. A blocked ticket starts a new run."), skipped ? t("{n} with no run on this factory are skipped.", { n: skipped }) : ""].filter(Boolean).join(" ")}
         action={t("Set {n} to Ready", { n: runs.length })}
         onConfirm={() => send.mutate()}
       />
@@ -402,7 +402,7 @@ function SetReady({ item: i }: { item: BoardItem }) {
         </Button>
       }
       title={t("Set the work item to Ready?")}
-      description={t("The factory sets the work item to Ready in your name. A blocked run continues where it stopped.")}
+      description={t("The factory sets the work item to Ready in your name. A blocked ticket starts a new run.")}
       action={t("Set to Ready")}
       onConfirm={() => send.mutate()}
     />
