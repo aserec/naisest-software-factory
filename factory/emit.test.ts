@@ -28,7 +28,7 @@ test("every string in an event is masked, in the dashboard and in events.jsonl",
   const text = JSON.stringify(dash.events) + readFileSync(file, "utf8");
   for (const secret of [token, "glpat-abcdefghijklmnopqrstuv"]) expect(text).not.toContain(secret);
   expect(dash.events).toHaveLength(1);
-  expect(dash.events[0]).toMatchObject({ id, run: "run-1", target: "react_frontend", pipeline: "1", job: "77", step: "triage", type: "step_start" });
+  expect(dash.events[0]).toMatchObject({ id, run: "run-1", target: "gitlab_sample", pipeline: "1", job: "77", step: "triage", type: "step_start" });
   expect(dash.events[0].data).toMatchObject({ prompt: "echo [secret]", deep: [{ x: ["[secret]"] }] });
   expect(JSON.parse(readFileSync(file, "utf8").trim())).toEqual(dash.events[0]);
 });

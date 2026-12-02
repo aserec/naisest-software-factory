@@ -25,7 +25,7 @@ const PROFILE = `(version 1)
 
 // The clone's Playwright version. The agent can write the file, so only a plain x.y.z counts.
 // pnpm without shamefullyHoist links only direct dependencies at the top, so playwright-core may be missing there
-// (the webapp after its pnpm move: every e2e test ran inside the sandbox and failed). playwright and @playwright/test
+// (a target after its pnpm move: every e2e test ran inside the sandbox and failed). playwright and @playwright/test
 // share playwright-core's version.
 export function playwrightVersion(clone: string): string | undefined {
   for (const pkg of ["playwright-core", "playwright", "@playwright/test"]) {

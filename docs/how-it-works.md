@@ -230,7 +230,7 @@ A dispatch is how any other system tells the factory about a problem: a nightly 
 ```sh
 curl -fsS -X POST "https://factory.<domain>/api/dispatches" \
   -H "Authorization: Bearer $FACTORY_DISPATCH_TOKEN" -H "Content-Type: application/json" \
-  -d '{"target":"react_frontend","source":"pip-audit","key":"requirements.txt","title":"Vulnerable Python packages","details":"<the tool output>","link":"<the failed job URL>"}'
+  -d '{"target":"<target>","source":"pip-audit","key":"requirements.txt","title":"Vulnerable Python packages","details":"<the tool output>","link":"<the failed job URL>"}'
 ```
 
 - `target`: a name from `targets/`. `source`: the system, letters, digits, `.`, `_` and `-`. `key`: what it checked. The same `source` and `key` mean the same problem: while its ticket is open, a new dispatch opens no second one, so a job that fails every night is fine. `title`: one line. `details`: the evidence, at most 20,000 characters. `link`: optional.
@@ -248,7 +248,7 @@ pip-audit:
   - |
     if ! pip-audit -r requirements.txt > audit.txt 2>&1; then
       cat audit.txt
-      python -c 'import json, os; print(json.dumps({"target": "react_frontend", "source": "pip-audit", "key": "requirements.txt", "title": "Vulnerable Python packages", "details": open("audit.txt").read()[-20000:], "link": os.environ["CI_JOB_URL"]}))' |
+      python -c 'import json, os; print(json.dumps({"target": "<target>", "source": "pip-audit", "key": "requirements.txt", "title": "Vulnerable Python packages", "details": open("audit.txt").read()[-20000:], "link": os.environ["CI_JOB_URL"]}))' |
         curl -fsS -X POST "$FACTORY_URL/api/dispatches" -H "Authorization: Bearer $FACTORY_DISPATCH_TOKEN" -H "Content-Type: application/json" --data-binary @-
       exit 1
     fi

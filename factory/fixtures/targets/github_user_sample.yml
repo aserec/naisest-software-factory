@@ -1,11 +1,11 @@
-name: events_app
+name: github_user_sample
 # Tickets are cards on aserec's own board, and changes are pull requests: both need FACTORY_GITHUB_TOKEN.
 # The board is owned by a user, so the token must be a classic one with the repo and project scopes.
 tracker: github-project
 codeHost: github
-githubRepo: aserec/events-app
-githubProject: 3 # https://github.com/users/aserec/projects/3, a copy of the musicapp board's columns
-projectPath: aserec/events-app # GitLab adapters only; the github ones use githubRepo
+githubRepo: aserec/github-user-sample
+githubProject: 3 # https://github.com/users/aserec/projects/3, a copy of the acme board's columns
+projectPath: aserec/github-user-sample # GitLab adapters only; the github ones use githubRepo
 baseBranch: main
 defaultApprover: aserec
 # The agents write comments, questions, commit messages and pull requests in this language. No key: English.

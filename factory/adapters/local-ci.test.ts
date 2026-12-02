@@ -9,7 +9,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), "lci-"));
 function setup(o: Record<string, string> = {}) {
   const dir = tmp(), queue = join(dir, "queue"), runs = join(dir, "runs");
   writeFileSync(join(dir, "gl"), "glpat-x\n");
-  const env = { FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_WORK_ITEM_IID: "8", FACTORY_RUN_ID: "5", FACTORY_GITLAB_TOKEN: join(dir, "gl"), ...o };
+  const env = { FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_WORK_ITEM_IID: "8", FACTORY_RUN_ID: "5", FACTORY_GITLAB_TOKEN: join(dir, "gl"), ...o };
   return { ci: makeLocalCi(env, dir, { queue, runs }), queue, runs };
 }
 // A build run the worker saved; ok marks that its decision step ended well.
@@ -38,7 +38,7 @@ test("start leaves the run in the queue for the worker", async () => {
   const { ci, queue } = setup();
   await ci.start({ kind: "finish", ticket: "8", change: "3", buildRun: "5" });
   const [f] = readdirSync(queue);
-  expect(JSON.parse(readFileSync(join(queue, f), "utf8"))).toEqual({ kind: "finish", ticket: "8", change: "3", buildRun: "5", target: "react_frontend" });
+  expect(JSON.parse(readFileSync(join(queue, f), "utf8"))).toEqual({ kind: "finish", ticket: "8", change: "3", buildRun: "5", target: "gitlab_sample" });
 });
 
 test("buildRecord and restoreRun take only a run the worker marked ok, and restoreRun drops the stop file", async () => {

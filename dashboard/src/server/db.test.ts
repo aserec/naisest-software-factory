@@ -12,7 +12,7 @@ const ev = (type: RunEvent["type"], data: Record<string, unknown> = {}, o: Parti
   id: randomUUID(),
   run: "r1",
   at: at(1),
-  target: "react_frontend",
+  target: "gitlab_sample",
   ticket: "T-1",
   type,
   data,
@@ -57,19 +57,19 @@ describe("indexes", () => {
 describe("switches", () => {
   it("defaults to on except merge_all, a star scope turns a switch off for every target, and the change is logged", () => {
     const db = openDb(":memory:");
-    const { merge_all, ...rest } = db.switches("react_frontend");
+    const { merge_all, ...rest } = db.switches("gitlab_sample");
     expect([merge_all, Object.values(rest).every(Boolean)]).toEqual([false, true]);
     db.setSwitch("*", "merge_all", true, "ana");
-    expect(db.switches("react_frontend").merge_all).toBe(true);
-    db.setSwitch("react_frontend", "merge_all", false, "ana");
-    expect([db.switches("react_frontend").merge_all, db.switches("other").merge_all]).toEqual([false, true]);
+    expect(db.switches("gitlab_sample").merge_all).toBe(true);
+    db.setSwitch("gitlab_sample", "merge_all", false, "ana");
+    expect([db.switches("gitlab_sample").merge_all, db.switches("other").merge_all]).toEqual([false, true]);
     db.setSwitch("*", "apply", false, "ana");
-    const s = db.switches("react_frontend");
+    const s = db.switches("gitlab_sample");
     expect(s.apply).toBe(false);
     expect(s.watcher).toBe(true);
-    db.setSwitch("react_frontend", "watcher", false, "ana");
+    db.setSwitch("gitlab_sample", "watcher", false, "ana");
     db.setSwitch("*", "watcher", true, "ana");
-    expect(db.switches("react_frontend").watcher).toBe(false);
+    expect(db.switches("gitlab_sample").watcher).toBe(false);
     expect(db.switches("other").watcher).toBe(true);
     const logged = db.events({}).events.find((e) => e.type === "switch_change" && e.data.name === "apply");
     expect(logged?.data).toEqual({ user: "ana", name: "apply", scope: "*", on: false });
@@ -88,7 +88,7 @@ describe("run state", () => {
 });
 
 describe("requests", () => {
-  const stopReq = { kind: "stop" as const, run: "r1", target: "react_frontend", ticket: "T-1", user: "ana" };
+  const stopReq = { kind: "stop" as const, run: "r1", target: "gitlab_sample", ticket: "T-1", user: "ana" };
 
   it("refuses a second pending request of the same kind", () => {
     const db = openDb(":memory:");
@@ -195,10 +195,10 @@ describe("runs", () => {
       ev("run_start", {}, { run: "r2", target: "other", ticket: "T-2" }),
     ]);
     expect(db.runs({ ticket: "T-1" })).toEqual([
-      { run: "r1", target: "react_frontend", ticket: "T-1", startedAt: at(1), costUsd: 0.75, lastStep: { step: "prepare-patch", startedAt: at(1, 2), ended: false, since: at(1, 2) } },
+      { run: "r1", target: "gitlab_sample", ticket: "T-1", startedAt: at(1), costUsd: 0.75, lastStep: { step: "prepare-patch", startedAt: at(1, 2), ended: false, since: at(1, 2) } },
     ]);
     db.addEvents([ev("step_end", { outcome: "stop" }, { step: "prepare-patch" }), ev("run_end", { outcome: "done" }, { at: at(1, 3) })]);
-    expect(db.runs({ target: "react_frontend" })[0]).toMatchObject({ endedAt: at(1, 3), outcome: "done", lastStep: { step: "prepare-patch", ended: true } });
+    expect(db.runs({ target: "gitlab_sample" })[0]).toMatchObject({ endedAt: at(1, 3), outcome: "done", lastStep: { step: "prepare-patch", ended: true } });
     expect(db.runs({})).toHaveLength(2);
   });
 
@@ -217,7 +217,7 @@ describe("runs", () => {
       ev("run_start", {}, { run: "r2", ticket: "T-2" }),
       ev("run_start", {}, { run: "r3", ticket: "T-3" }),
     ]);
-    const runs = db.latestRuns([{ target: "react_frontend", ticket: "T-1" }, { target: "react_frontend", ticket: "T-2" }, { target: "react_frontend", ticket: "T-9" }]);
+    const runs = db.latestRuns([{ target: "gitlab_sample", ticket: "T-1" }, { target: "gitlab_sample", ticket: "T-2" }, { target: "gitlab_sample", ticket: "T-9" }]);
     expect(runs.map((r) => r.run).sort()).toEqual(["new", "r2"]);
     expect(runs.find((r) => r.run === "new")?.lastStep?.step).toBe("triage");
   });
@@ -230,7 +230,7 @@ describe("runs", () => {
       ev("label_change", { to: "stopped" }, { run: "old", at: at(2) }),
       ev("label_change", { to: "running" }, { run: "r2", ticket: "T-2" }),
     ]);
-    expect(db.stateChanges([{ target: "react_frontend", ticket: "T-1" }]).map((c) => [c.run, c.at, c.state])).toEqual([
+    expect(db.stateChanges([{ target: "gitlab_sample", ticket: "T-1" }]).map((c) => [c.run, c.at, c.state])).toEqual([
       ["old", at(1), "running"],
       ["old", at(2), "stopped"],
       ["new", at(3), "done"],
@@ -245,7 +245,7 @@ describe("runs", () => {
       ev("usage", { role: "a", model: "m", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 1, contextTokens: 1 }, { run: "old", at: at(2) }),
       ev("change_state", { conflicts: true }, { run: "r2", ticket: "T-2" }),
     ]);
-    expect(db.itemEvents({ target: "react_frontend", ticket: "T-1" }, ["change_state", "decision"]).map((e) => [e.run, e.type])).toEqual([
+    expect(db.itemEvents({ target: "gitlab_sample", ticket: "T-1" }, ["change_state", "decision"]).map((e) => [e.run, e.type])).toEqual([
       ["old", "change_state"],
       ["new", "decision"],
     ]);
@@ -285,7 +285,7 @@ describe("runs", () => {
     const db = openDb(":memory:");
     db.addEvents([ev("run_start", {}), ev("change_state", { conflicts: true })]);
     expect(db.runs({})[0].conflicts).toBe(true);
-    expect(db.latestRuns([{ target: "react_frontend", ticket: "T-1" }])[0].conflicts).toBe(true);
+    expect(db.latestRuns([{ target: "gitlab_sample", ticket: "T-1" }])[0].conflicts).toBe(true);
     db.addEvents([ev("decision", { auto: false, reasons: ["r"] })]);
     expect(db.runs({})[0].conflicts).toBe(false);
   });
@@ -332,23 +332,23 @@ describe("prune and backup", () => {
 describe("dispatches", () => {
   it("keeps a dispatch pending for its target until it is done", () => {
     const db = openDb(":memory:");
-    const a = db.addDispatch({ target: "react_frontend", source: "pip-audit", key: "requirements.txt", title: "vulnerable", details: "jinja2", link: "https://ci.example/1" });
-    const b = db.addDispatch({ target: "react_frontend", source: "npm-audit", key: "package.json", title: "vulnerable", details: "" });
+    const a = db.addDispatch({ target: "gitlab_sample", source: "pip-audit", key: "requirements.txt", title: "vulnerable", details: "jinja2", link: "https://ci.example/1" });
+    const b = db.addDispatch({ target: "gitlab_sample", source: "npm-audit", key: "package.json", title: "vulnerable", details: "" });
     db.addDispatch({ target: "other", source: "pip-audit", key: "k", title: "t", details: "" });
-    expect(db.dispatches("react_frontend")).toEqual([a, b]);
+    expect(db.dispatches("gitlab_sample")).toEqual([a, b]);
     db.dispatchDone(a.id);
-    expect(db.dispatches("react_frontend").map((s) => s.id)).toEqual([b.id]);
+    expect(db.dispatches("gitlab_sample").map((s) => s.id)).toEqual([b.id]);
   });
 
   it("the log keeps done dispatches newest first, with when the run started and the work item it opened", () => {
     const db = openDb(":memory:");
-    const d = (key: string) => db.addDispatch({ target: "react_frontend", source: "pip-audit", key, title: "t", details: "" });
+    const d = (key: string) => db.addDispatch({ target: "gitlab_sample", source: "pip-audit", key, title: "t", details: "" });
     const [a, b, c] = [d("a"), d("b"), d("c")];
     db.addDispatch({ target: "other", source: "pip-audit", key: "k", title: "t", details: "" });
-    db.dispatchStarted("react_frontend", at(2));
+    db.dispatchStarted("gitlab_sample", at(2));
     db.dispatchDone(a.id, "https://gl/issues/7");
     db.dispatchDone(b.id);
-    const log = db.dispatchLog("react_frontend", 10);
+    const log = db.dispatchLog("gitlab_sample", 10);
     expect(log.map((x) => x.key)).toEqual(["c", "b", "a"]);
     expect(log[2]).toMatchObject({ id: a.id, startedAt: at(2), workItem: "https://gl/issues/7" });
     expect(log[2].doneAt).toBeDefined();
@@ -356,7 +356,7 @@ describe("dispatches", () => {
     expect(log[1].workItem).toBeUndefined();
     expect(log[0]).toMatchObject({ id: c.id, startedAt: at(2) });
     expect(log[0].doneAt).toBeUndefined();
-    expect(db.dispatchLog("react_frontend", 1).map((x) => x.id)).toEqual([c.id]);
+    expect(db.dispatchLog("gitlab_sample", 1).map((x) => x.id)).toEqual([c.id]);
   });
 
   it("adds the work_item column to a database made before it", () => {
@@ -411,7 +411,7 @@ describe("history", () => {
     const db = openDb(":memory:");
     const keep = [ev("decision", {}, { at: at(3) }), ev("run_start", {}, { at: at(2) }), ev("run_start", {}, { at: at(4) })];
     db.addEvents([ev("run_start", {}, { at: at(1) }), ...keep, ev("usage", {}, { at: at(3) }), ev("run_start", {}, { target: "other", at: at(3) })]);
-    const q = { target: "react_frontend", since: at(2), types: ["run_start", "decision"] as RunEvent["type"][], limit: 10 };
+    const q = { target: "gitlab_sample", since: at(2), types: ["run_start", "decision"] as RunEvent["type"][], limit: 10 };
     expect(db.history(q).map((e) => e.id)).toEqual(keep.map((e) => e.id));
     expect(db.history({ ...q, limit: 2 }).map((e) => e.id)).toEqual(keep.slice(0, 2).map((e) => e.id));
     expect(db.history({ ...q, types: [] })).toEqual([]);
@@ -421,12 +421,12 @@ describe("history", () => {
     const before = ev("run_start", {}, { at: "2026-06-01T10:00:00Z" });
     const after = ev("run_start", {}, { at: "2026-06-01T10:00:01Z" });
     db.addEvents([before, after]);
-    expect(db.history({ target: "react_frontend", since: "2026-06-01T10:00:00.500Z", types: ["run_start"], limit: 10 }).map((e) => e.id)).toEqual([after.id]);
+    expect(db.history({ target: "gitlab_sample", since: "2026-06-01T10:00:00.500Z", types: ["run_start"], limit: 10 }).map((e) => e.id)).toEqual([after.id]);
   });
 });
 
 describe("chat and plans", () => {
-  const proposal = { repo: "target" as const, target: "react_frontend", summary: "Fix the nav", steps: ["Edit nav.tsx", "Run tests"] };
+  const proposal = { repo: "target" as const, target: "gitlab_sample", summary: "Fix the nav", steps: ["Edit nav.tsx", "Run tests"] };
   const withPlan = (db: ReturnType<typeof openDb>, path = "/a") => db.addChatMessage({ path, author: "agent", text: "Plan ready", plan: proposal, planUser: "dana" }).plan!;
 
   it("reads a path's messages oldest first, the newest limit of them, and leaves other paths out", () => {

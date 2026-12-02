@@ -12,7 +12,7 @@ import { fix, fixPrompt, main } from "./fix";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const PLAN: AgentPlan = {
-  id: "0123456789abcdef", path: "/runs", repo: "target", target: "react_frontend", summary: "Show the run cost in the list", steps: ["Add a cost column to the runs list", "Format it as dollars"],
+  id: "0123456789abcdef", path: "/runs", repo: "target", target: "gitlab_sample", summary: "Show the run cost in the list", steps: ["Add a cost column to the runs list", "Format it as dollars"],
   state: "running", user: "ana", at: "2026-11-08T10:00:00.000Z", approvedBy: "ben",
 };
 
@@ -130,7 +130,7 @@ function mainWorld(plan: AgentPlan) {
 afterEach(() => vi.unstubAllGlobals());
 
 test("main runs a target plan in a clone of the target, reading each secret file only once, and ends the plan done", async () => {
-  const plan: AgentPlan = { ...PLAN, target: "core_app" };
+  const plan: AgentPlan = { ...PLAN, target: "github_sample" };
   const w = mainWorld(plan);
   const seen: Parameters<typeof fix>[0][] = [];
   await main(w.env, { secretDir: w.secretDir, fix: async (s) => (seen.push(s), { url: "https://example.test/pr/1" }) });

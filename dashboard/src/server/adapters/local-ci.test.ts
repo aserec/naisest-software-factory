@@ -27,8 +27,8 @@ it("cancel and dispatch post to the worker with the dashboard token; a refusal t
   const w = fakeWorker();
   const ci = makeLocalCi(w.fn);
   await ci.cancel("7");
-  await ci.startDispatch("react_frontend");
-  expect(w.calls).toEqual([{ url: "http://worker:8080/runs/7/cancel", auth: "Bearer dash" }, { url: "http://worker:8080/dispatch/react_frontend", auth: "Bearer dash" }]);
+  await ci.startDispatch("gitlab_sample");
+  expect(w.calls).toEqual([{ url: "http://worker:8080/runs/7/cancel", auth: "Bearer dash" }, { url: "http://worker:8080/dispatch/gitlab_sample", auth: "Bearer dash" }]);
   await expect(ci.startDispatch("evil")).rejects.toThrow(/404/);
 });
 

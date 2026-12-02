@@ -2,11 +2,11 @@ import { expect, test, vi } from "vitest";
 import { buildCard, sendCard } from "./teams";
 
 test("cards use the Adaptive Card attachment format", () => {
-  const c: any = buildCard("needs_approval", "react_frontend #8", ["size: 412 lines"], "https://x");
+  const c: any = buildCard("needs_approval", "gitlab_sample #8", ["size: 412 lines"], "https://x");
   expect(c.type).toBe("message");
   expect(c.attachments[0].contentType).toBe("application/vnd.microsoft.card.adaptive");
   const card = c.attachments[0].content;
-  expect(card.body[0].text).toBe("Needs review and merge: react_frontend #8");
+  expect(card.body[0].text).toBe("Needs review and merge: gitlab_sample #8");
   expect(card.body[1]).toMatchObject({ text: "size: 412 lines", wrap: true });
   expect(card.actions[0]).toEqual({ type: "Action.OpenUrl", title: "Open", url: "https://x" });
 });

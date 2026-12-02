@@ -24,7 +24,7 @@ There are two ways to run the factory. Both use the same value names, listed in 
 Install the local software factory in this repo. Follow these steps in order and stop to ask me when a step needs a value only I have.
 
 1. Run ./sf setup. It installs the packages, makes .env from .env.example, fills AUTH_SECRET and FACTORY_DASHBOARD_TOKEN with random values, and runs ./sf doctor.
-2. Make sure targets/ holds at least one <name>.yml. If it is empty, ask me which tracker my repo uses, copy the sample in factory/fixtures/targets/ that matches it (core_app.yml for GitHub, react_frontend.yml for GitLab), and ask me for my repo, which goes in githubRepo on GitHub or projectPath on GitLab.
+2. Make sure targets/ holds at least one <name>.yml. If it is empty, ask me which tracker my repo uses, copy the sample in factory/fixtures/targets/ that matches it (github_sample.yml for GitHub, gitlab_sample.yml for GitLab), and ask me for my repo, which goes in githubRepo on GitHub or projectPath on GitLab.
 3. Ask me where people sign in to the dashboard: GitHub, GitLab, or only the local dev sign-in (AUTH_DEV_LOGIN=1).
 4. Run ./sf doctor. It lists each value .env still lacks for my targets. Add the sign-in values from my answer to step 3 as well.
 5. For each missing value, tell me where to get it, using the "Where to get it" column of the Values table in docs/install-with-ai.md, and wait for me to paste it. Write it as a NAME=value line with no quotes. Keep each value already set. Never print a secret back to me, and never commit .env.

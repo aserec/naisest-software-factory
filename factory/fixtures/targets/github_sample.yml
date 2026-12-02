@@ -1,10 +1,10 @@
-name: core_app
-# Tickets are cards on the Core App board, and changes are pull requests: both need FACTORY_GITHUB_TOKEN.
+name: github_sample
+# Tickets are cards on the sample board, and changes are pull requests: both need FACTORY_GITHUB_TOKEN.
 tracker: github-project
 codeHost: github
-githubRepo: musicapp/core-app
-githubProject: 3 # https://github.com/orgs/musicapp/projects/3, a copy of the musicapp board's columns
-projectPath: musicapp/core-app # GitLab adapters only; the github ones use githubRepo
+githubRepo: acme/github-sample
+githubProject: 3 # https://github.com/orgs/acme/projects/3, a copy of the acme board's columns
+projectPath: acme/github-sample # GitLab adapters only; the github ones use githubRepo
 baseBranch: main
 # One run at a time: the repo's .factory.yml starts the preview on the fixed port 3910, not {port}. Back to 2 once it uses {port}.
 maxRuns: 1

@@ -74,11 +74,11 @@ test("local-run.sh writes its own run number again right after the event step", 
 test("the allowlist drops NODE_OPTIONS, npm_config_* and the job PATH", () => {
   const out = execFileSync("bash", ["-c", `${FACTORY_ENV}\nfactory_env /usr/bin/env`], {
     encoding: "utf8",
-    env: { PATH: "/evil:/usr/bin:/bin", NODE_OPTIONS: "--require /evil.js", npm_config_registry: "https://evil", FACTORY_HOOKS_DIR: "/evil", PLAYWRIGHT_BROWSERS_PATH: "/evil", FACTORY_TARGET: "react_frontend", FACTORY_MR_IID: "5" },
+    env: { PATH: "/evil:/usr/bin:/bin", NODE_OPTIONS: "--require /evil.js", npm_config_registry: "https://evil", FACTORY_HOOKS_DIR: "/evil", PLAYWRIGHT_BROWSERS_PATH: "/evil", FACTORY_TARGET: "gitlab_sample", FACTORY_MR_IID: "5" },
   });
   const env = Object.fromEntries(out.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
   expect(env.PATH).toBe(PATH.slice(5));
-  expect(env).toMatchObject({ PLAYWRIGHT_BROWSERS_PATH: "/ms-playwright", FACTORY_TARGET: "react_frontend", FACTORY_MR_IID: "5" });
+  expect(env).toMatchObject({ PLAYWRIGHT_BROWSERS_PATH: "/ms-playwright", FACTORY_TARGET: "gitlab_sample", FACTORY_MR_IID: "5" });
   for (const k of ["NODE_OPTIONS", "npm_config_registry", "FACTORY_HOOKS_DIR"]) expect(env[k]).toBeUndefined();
 });
 

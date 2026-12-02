@@ -8,7 +8,7 @@ import { ENDED, NEXT, facts } from "./context";
 import { applyOutcome, block, stopped, waiting } from "./run";
 
 // The poller finishes a stop the dashboard cancelled. One bad request must not hold up the others.
-const cancelled = (ticket: string) => ({ id: `q${ticket}`, kind: "stop" as const, run: "run-1", target: "react_frontend", ticket, user: "dev", at: "2026-10-29T00:00:00Z", outcome: "cancelled" as const });
+const cancelled = (ticket: string) => ({ id: `q${ticket}`, kind: "stop" as const, run: "run-1", target: "gitlab_sample", ticket, user: "dev", at: "2026-10-29T00:00:00Z", outcome: "cancelled" as const });
 test("a cancelled stop for a deleted ticket is marked done and does not block the next request", async () => {
   const ctx = fakeCtx({ running: 1 });
   const dash = fakeDashboard({ requests: [cancelled("gone"), cancelled("r0")] });

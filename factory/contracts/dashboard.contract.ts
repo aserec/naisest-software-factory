@@ -10,7 +10,7 @@ export function dashboardContract(make: () => { dashboard: Dashboard; read?(run:
     test("events sent and flushed can be read back", async () => {
       const { dashboard, read } = make();
       const run = `contract-${randomUUID()}`;
-      const events: RunEvent[] = [1, 2, 3].map((n) => ({ id: randomUUID(), run, at: new Date().toISOString(), target: "react_frontend", ticket: "1", step: `step-${n}`, type: "step_start", data: {} }));
+      const events: RunEvent[] = [1, 2, 3].map((n) => ({ id: randomUUID(), run, at: new Date().toISOString(), target: "gitlab_sample", ticket: "1", step: `step-${n}`, type: "step_start", data: {} }));
       for (const e of events) dashboard.send(e);
       await dashboard.flush();
       const stored = await read?.(run);
@@ -18,7 +18,7 @@ export function dashboardContract(make: () => { dashboard: Dashboard; read?(run:
     });
 
     test("control gives every switch", async () => {
-      const state = await make().dashboard.control("react_frontend");
+      const state = await make().dashboard.control("gitlab_sample");
       expect(Object.keys(state.switches).sort()).toEqual([...SWITCHES].sort());
     });
 

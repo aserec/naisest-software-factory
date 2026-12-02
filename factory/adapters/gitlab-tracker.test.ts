@@ -5,7 +5,7 @@ import { GitLab } from "../gitlab";
 import { relayText } from "../relay";
 import { makeGitLabTracker } from "./gitlab-tracker";
 
-const PATH = "acme/web/react_frontend";
+const PATH = "acme/web/gitlab_sample";
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
 
 // One answer per URL path; everything else is 404. Calls are recorded.

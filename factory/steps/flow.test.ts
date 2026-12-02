@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
-// factory/fixtures/targets/react_frontend.yml keeps its placeholder approver until go-live, and loadTarget refuses it.
+// factory/fixtures/targets/gitlab_sample.yml keeps its placeholder approver until go-live, and loadTarget refuses it.
 // makeContext loads the real file, so these tests fill in an approver.
 vi.mock("../config", async (importOriginal) => {
   const real = await importOriginal<typeof import("../config")>();
@@ -567,14 +567,14 @@ test("makeContext rejects a target with no targets/<name>.yml, and a job image t
   const seams = seamsFile(dir);
   await expect(makeContext(env({ FACTORY_TARGET: "nope" }), dir, seams)).rejects.toThrow(/Unknown FACTORY_TARGET/);
   await expect(makeContext(env({ FACTORY_TARGET: "../router" }), dir, seams)).rejects.toThrow(/Unknown FACTORY_TARGET/);
-  await expect(makeContext(env({ FACTORY_TARGET: "react_frontend", CI_JOB_IMAGE: "evil/image:1" }), dir, seams)).rejects.toThrow(/image/);
-  await expect(makeContext(env({ FACTORY_TARGET: "react_frontend", CI_JOB_IMAGE: "gitlab.example.com:5050/ceresa/software-factory/job:main" }), dir, seams)).resolves.toBeDefined();
+  await expect(makeContext(env({ FACTORY_TARGET: "gitlab_sample", CI_JOB_IMAGE: "evil/image:1" }), dir, seams)).rejects.toThrow(/image/);
+  await expect(makeContext(env({ FACTORY_TARGET: "gitlab_sample", CI_JOB_IMAGE: "gitlab.example.com:5050/ceresa/software-factory/job:main" }), dir, seams)).resolves.toBeDefined();
 });
 test("a target on GitHub needs only the GitHub token and builds the GitHub tracker and code host", async () => {
   const dir = tmp();
   const env = (o: Record<string, string>) => {
     for (const k of ["gh", "chat", "dash"]) writeFileSync(join(dir, k), "x");
-    return { FACTORY_PIPELINE: "build", FACTORY_TARGET: "core_app", TENSORX_API_KEY: "k", CELERIS_API_KEY: "k", SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash"), ...o };
+    return { FACTORY_PIPELINE: "build", FACTORY_TARGET: "github_sample", TENSORX_API_KEY: "k", CELERIS_API_KEY: "k", SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash"), ...o };
   };
   await expect(makeContext(env({}), dir, seamsFile(dir))).rejects.toThrow(/FACTORY_GITHUB_TOKEN is not set/);
   const ctx = await makeContext(env({ FACTORY_GITHUB_TOKEN: join(dir, "gh") }), dir, seamsFile(dir));
@@ -615,7 +615,7 @@ test("finish waits while the decision job is still running, then loads the recor
   }) as unknown as typeof fetch;
   const secrets = tmp();
   writeFileSync(join(secrets, "gl"), "gitlab-token-0123456789\n");
-  const real = makeGitLabCi({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_GITLAB_TOKEN: join(secrets, "gl") }, secrets, fetchFn);
+  const real = makeGitLabCi({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_GITLAB_TOKEN: join(secrets, "gl") }, secrets, fetchFn);
   w.ci.buildRecord = real.buildRecord;
   let seen = "";
   await runStep("apply", async (ctx) => ((seen = ctx.record.workItem), NEXT), { dir: tmp(), make: () => w.ctx });
@@ -657,7 +657,7 @@ test("a resume with a forged record, a record of another work item, or no saved 
   // A run the factory never saved is a forged one. The others are records the factory cannot produce.
   const records: (RunRecord | undefined)[] = [
     undefined,
-    { ...waitingRecord, workItem: "acme/web/react_frontend#9" },
+    { ...waitingRecord, workItem: "acme/web/gitlab_sample#9" },
     { ...waitingRecord, steps: waitingRecord.steps.slice(0, -1) },
   ];
   for (const record of records) {
@@ -849,7 +849,7 @@ test("makeContext registers the secrets it holds, so no comment or push can carr
   const dir = tmp();
   const file = (name: string, v: string) => (writeFileSync(join(dir, name), `${v}\n`), join(dir, name));
   const chat = "https://hooks.slack.example/services/0123456789";
-  await makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", CELERIS_API_KEY: "celeris-key-0123456789",
+  await makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", CELERIS_API_KEY: "celeris-key-0123456789",
     TENSORX_API_KEY: "tensorx-key-0123456789", CLAUDE_CODE_OAUTH_TOKEN: "oauth-0123456789abcdef",
     FACTORY_GITLAB_TOKEN: file("gl", "gitlab-token-0123456789"), SLACK_WEBHOOK_URL: file("chat", chat), FACTORY_DASHBOARD_TOKEN: file("dash", "dashboard-token-0123456789"), FACTORY_TRIGGER_TOKEN: file("trig", "trigger-0123456789") }, dir, seamsFile(dir, (t) => t.replace(/^ci: local$/m, "ci: gitlab")));
   for (const v of ["celeris-key-0123456789", "tensorx-key-0123456789", "oauth-0123456789abcdef", "gitlab-token-0123456789", chat, "dashboard-token-0123456789", "trigger-0123456789"]) {
@@ -869,7 +869,7 @@ test("a change blocked for a secret is not marked checked", async () => {
 
 // The factory's own label changes and comments come back through the webhook. They must not start a run.
 test("a factory-authored label change or comment stops at event, before triage, clone or install", async () => {
-  const project = { path_with_namespace: "acme/web/react_frontend" };
+  const project = { path_with_namespace: "acme/web/gitlab_sample" };
   const user = { id: 1, username: BOT };
   const labelChange = { object_kind: "issue", user, project, object_attributes: { iid: 8 },
     changes: { labels: { previous: [{ title: "factory_ready" }], current: [{ title: "factory_running" }] } } };
@@ -952,12 +952,12 @@ test("makeContext refuses an unknown adapter in seams.yml before it builds any",
   const seams = join(dir, "seams.yml");
   writeFileSync(seams, readFileSync(fileURLToPath(new URL("../../seams.yml", import.meta.url)), "utf8").replace("tracker: gitlab", "tracker: jira"));
   writeFileSync(join(dir, "gl"), "glpat-x");
-  await expect(makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_GITLAB_TOKEN: join(dir, "gl") }, dir, seams)).rejects.toThrow("seams.yml tracker: unknown adapter jira");
+  await expect(makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_GITLAB_TOKEN: join(dir, "gl") }, dir, seams)).rejects.toThrow("seams.yml tracker: unknown adapter jira");
   expect(existsSync(join(dir, "gl"))).toBe(true); // the CI adapter never ran, so it read no secret
   writeFileSync(seams, readFileSync(seams, "utf8").replace("tracker: jira", "tracker: toString"));
-  await expect(makeContext({ FACTORY_TARGET: "react_frontend" }, dir, seams)).rejects.toThrow("seams.yml tracker: unknown adapter toString");
+  await expect(makeContext({ FACTORY_TARGET: "gitlab_sample" }, dir, seams)).rejects.toThrow("seams.yml tracker: unknown adapter toString");
   writeFileSync(seams, readFileSync(seams, "utf8").replace("tracker: toString", "tracker: gitlab").replace("logSource: files", "logSource: filez"));
-  await expect(makeContext({ FACTORY_TARGET: "react_frontend" }, dir, seams)).rejects.toThrow("seams.yml logSource: unknown adapter filez");
+  await expect(makeContext({ FACTORY_TARGET: "gitlab_sample" }, dir, seams)).rejects.toThrow("seams.yml logSource: unknown adapter filez");
 });
 test("prepare patch and the questions agent clone the base branch", async () => {
   expect((await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" } }))).cloned).toEqual(["develop"]);
@@ -966,7 +966,7 @@ test("prepare patch and the questions agent clone the base branch", async () => 
 test("makeContext builds a context on the adapters seams.yml names", async () => {
   const dir = tmp();
   for (const k of ["gl", "chat", "dash"]) writeFileSync(join(dir, k), "x");
-  const ctx = await makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_WORK_ITEM_IID: "8", TENSORX_API_KEY: "k", CELERIS_API_KEY: "k", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") }, dir, seamsFile(dir));
+  const ctx = await makeContext({ CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_WORK_ITEM_IID: "8", TENSORX_API_KEY: "k", CELERIS_API_KEY: "k", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") }, dir, seamsFile(dir));
   expect(typeof ctx.dashboard.send).toBe("function");
   expect(ctx.ci.vars.ticket).toBe("8");
   expect(await ctx.codeHost.baseBranch()).toBe("develop");
@@ -977,7 +977,7 @@ test("seams.yml judge: model-call builds the model judge from judgeModel, and ne
   const dir = tmp();
   const seams = seamsFile(dir, (t) => t.replace("judge: jev-celeris", "judge: model-call"));
   const files = () => { for (const k of ["gl", "chat", "dash"]) writeFileSync(join(dir, k), "x"); }; // a secret file is read once, then removed
-  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_WORK_ITEM_IID: "8", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") };
+  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_WORK_ITEM_IID: "8", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") };
   files();
   await expect(makeContext(env, dir, seams)).rejects.toThrow("TENSORX_API_KEY is not set");
   files();
@@ -1378,7 +1378,7 @@ test("factory_ready starts a new run and says why when the blocked run's record 
   // A run the factory never saved is refused. The others are records the factory cannot produce.
   const cases: [RunRecord | undefined, string][] = [
     [undefined, "could not be loaded (Error: Run 1 is not a factory build run)"],
-    [{ ...first.record, workItem: "acme/web/react_frontend#9" }, "is for another ticket"],
+    [{ ...first.record, workItem: "acme/web/gitlab_sample#9" }, "is for another ticket"],
     [{ ...first.record, steps: first.record.steps.slice(0, -1) }, "does not show which step blocked"],
   ];
   for (const [record, why] of cases) {
@@ -1694,7 +1694,7 @@ test("an upload that works on its last retry adds no reason", async () => {
 });
 test("makeContext needs the dashboard token and a real dashboardUrl", async () => {
   const dir = tmp();
-  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") };
+  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_GITLAB_TOKEN: join(dir, "gl"), SLACK_WEBHOOK_URL: join(dir, "chat"), FACTORY_DASHBOARD_TOKEN: join(dir, "dash") };
   const files = (...ks: string[]) => { for (const k of ks) writeFileSync(join(dir, k), "x"); };
   files("gl", "chat");
   await expect(makeContext({ ...env, FACTORY_DASHBOARD_TOKEN: "" }, dir, seamsFile(dir))).rejects.toThrow("FACTORY_DASHBOARD_TOKEN is not set");
@@ -2030,7 +2030,7 @@ test("a resumed apply sends label_change running to the stopped run, and a faile
   expect(dash(w).events.filter((e) => e.type === "label_change").map((e) => [e.run, e.data])).toEqual([["run-41", { to: "running" }]]);
 });
 // Task B6: resume and restart from the dashboard, and the open item of B4.
-const restartRequest = (run: string, o: Partial<ControlRequest> = {}): ControlRequest => ({ id: "q1", kind: "restart", run, target: "react_frontend", ticket: "8", user: "ana", at: new Date().toISOString(), ...o });
+const restartRequest = (run: string, o: Partial<ControlRequest> = {}): ControlRequest => ({ id: "q1", kind: "restart", run, target: "gitlab_sample", ticket: "8", user: "ana", at: new Date().toISOString(), ...o });
 test("a restart ends the old run as blocked, sets ready, and that build's event step starts a new run for the request's user", async () => {
   const first = await runBuildJobs(fakeWorld({ jev1: { risk: "trivial" }, prepare: "stop" }), tmp());
   const oldRun = first.record.runId!;

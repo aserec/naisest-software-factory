@@ -11,7 +11,8 @@ mkdir -p .cache
 
 # The dashboard's dev server of this repo, also when someone started it by hand with pnpm dashboard.
 dashboard_pids() { pgrep -f "$PWD/dashboard/node_modules/.*next dev" || true; }
-factory_runs() { ./local-factory.sh status | grep -q ' runs, pid'; }
+# grep without -q reads all of status: -q stops at the first match, status then dies on SIGPIPE and pipefail says off.
+factory_runs() { ./local-factory.sh status | grep ' runs, pid' > /dev/null; }
 fixer_runs() { ./local-factory.sh fixer-status | grep -q ' runs, pid'; }
 # The local targets: each targets/*.yml, which git ignores.
 target_files() { git ls-files --others --ignored --exclude-standard -- 'targets/*.yml'; }
@@ -54,12 +55,8 @@ start() {
   local i
   for i in $(seq 60); do curl -skf -o /dev/null --max-time 5 "$url/sign-in" && break; sleep 2; done
   curl -skf -o /dev/null --max-time 5 "$url/sign-in" || echo "The dashboard did not answer in 2 minutes; see $log. The factory and the fixer try again every minute."
-  if factory_runs; then echo "The factory already runs"; else
-    # Targets with maxRuns: 1 first: their .factory.yml starts the preview on the fixed port 3910, and only the first target's slot 1 gets 3910.
-    local files first; files=$(target_files)
-    first=$(grep -lx 'maxRuns: 1' $files || true)
-    FACTORY_TARGET=$(for f in $first $(grep -Lx 'maxRuns: 1' $files || true); do basename "$f" .yml; done | paste -sd' ' -) ./local-factory.sh start
-  fi
+  # local-factory.sh reads the targets from targets/ itself.
+  if factory_runs; then echo "The factory already runs"; else ./local-factory.sh start; fi
   if fixer_runs; then echo "The fixer already runs"; else ./local-factory.sh fixer-start; fi
 }
 

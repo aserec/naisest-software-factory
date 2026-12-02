@@ -21,12 +21,12 @@ function fakeDocker(codes: Record<string, number> = {}) {
     envs.push(env);
     if (args[0] === "start") return { code: codes[args[2].split("-").slice(2).join("-")] ?? 0, out: "" };
     if (args[0] === "cp" && args[1].endsWith(`:${FACTORY_ROOT}/run`)) mkdirSync(join(args[2], "run"), { recursive: true });
-    if (args[0] === "cp" && args[1].includes("-decision:")) writeFileSync(join(args[2], "1-a.json"), JSON.stringify({ kind: "finish", target: "react_frontend", ticket: "8", buildRun: "7" }));
+    if (args[0] === "cp" && args[1].includes("-decision:")) writeFileSync(join(args[2], "1-a.json"), JSON.stringify({ kind: "finish", target: "gitlab_sample", ticket: "8", buildRun: "7" }));
     return { code: 0, out: "" };
   };
   return { calls, envs, exec, started: () => calls.filter((a) => a[0] === "start").map((a) => a[2].split("-").slice(2).join("-")) };
 }
-const run = (d: ReturnType<typeof fakeDocker>, runs: string, queue: string, q: QueuedRun = { kind: "build", target: "react_frontend", ticket: "8" }) =>
+const run = (d: ReturnType<typeof fakeDocker>, runs: string, queue: string, q: QueuedRun = { kind: "build", target: "gitlab_sample", ticket: "8" }) =>
   runOne(q, "7", { exec: d.exec, base, open: machineHost(), image: "factory-worker", lock: targetLock(), runsDir: runs, queueDir: queue });
 
 test("a build run starts each step in its own container, saves run/ and marks it ok after decision, then queues what it asked", async () => {
@@ -55,7 +55,7 @@ test("a failed step ends the run, and a run whose decision did not pass gets no 
 
 test("a finish run mounts its build run read-only, and only one the worker marked ok", async () => {
   const runs = tmp();
-  const finish = { kind: "finish" as const, target: "react_frontend", ticket: "8", change: "3", buildRun: "4" };
+  const finish = { kind: "finish" as const, target: "gitlab_sample", ticket: "8", change: "3", buildRun: "4" };
   await expect(run(fakeDocker(), runs, tmp(), finish)).rejects.toThrow(/not a finished build run/);
   mkdirSync(join(runs, "4"));
   writeFileSync(join(runs, "4", "ok"), "");
@@ -67,7 +67,7 @@ test("a finish run mounts its build run read-only, and only one the worker marke
 
 test("a queued run with a bad value starts nothing", async () => {
   const d = fakeDocker();
-  await expect(run(d, tmp(), tmp(), { kind: "build", target: "react_frontend", ticket: "8; rm -rf /" })).rejects.toThrow(/FACTORY_WORK_ITEM_IID/);
+  await expect(run(d, tmp(), tmp(), { kind: "build", target: "gitlab_sample", ticket: "8; rm -rf /" })).rejects.toThrow(/FACTORY_WORK_ITEM_IID/);
   expect(d.calls).toEqual([]);
 });
 
@@ -96,7 +96,7 @@ test("a cancel kills the running step's container and starts no next step", asyn
     if (args[0] === "start" && args[2].endsWith("-triage")) { live.cancelled = true; await live.kill?.(); return { code: 137, out: "" }; }
     return d.exec(cmd, args, env);
   };
-  await runOne({ kind: "build", target: "react_frontend", ticket: "8" }, "7", { exec, base, open: machineHost(), image: "factory-worker", lock: targetLock(), runsDir: tmp(), queueDir: tmp(), live });
+  await runOne({ kind: "build", target: "gitlab_sample", ticket: "8" }, "7", { exec, base, open: machineHost(), image: "factory-worker", lock: targetLock(), runsDir: tmp(), queueDir: tmp(), live });
   expect(d.calls.filter((a) => a[0] === "start").map((a) => a[2])).toEqual(["factory-7-event"]);
   expect(d.calls).toContainEqual(["kill", "factory-7-triage"]);
 });
@@ -114,19 +114,19 @@ test("the dashboard's calls need its token, and only cancel and dispatch are ser
   expect(await post("/runs/7/cancel")).toBe(204);
   expect(await post("/runs/8/cancel")).toBe(404);
   expect(await post("/runs/7/cancel", "dash", "GET")).toBe(404);
-  expect(await post("/dispatch/react_frontend")).toBe(202);
+  expect(await post("/dispatch/gitlab_sample")).toBe(202);
   expect(await post("/dispatch/../x")).toBe(404);
-  expect(seen).toEqual(["cancel 7", "cancel 8", "dispatch react_frontend"]);
+  expect(seen).toEqual(["cancel 7", "cancel 8", "dispatch gitlab_sample"]);
 });
 
 test("the watcher gets the person's source only when one is given", () => {
-  expect(stepEnv(base, { schedule: "watch", target: "react_frontend", source: "web" }).CI_PIPELINE_SOURCE).toBe("web");
-  expect(stepEnv(base, { schedule: "poll", target: "react_frontend" }).CI_PIPELINE_SOURCE).toBeUndefined();
+  expect(stepEnv(base, { schedule: "watch", target: "gitlab_sample", source: "web" }).CI_PIPELINE_SOURCE).toBe("web");
+  expect(stepEnv(base, { schedule: "poll", target: "gitlab_sample" }).CI_PIPELINE_SOURCE).toBeUndefined();
 });
 
 test("a step gets the key of every provider in seams.yml, and no other variable", () => {
   const seams = { ...loadSeams(), providers: { other: { name: "other", api: "openai" as const, keyEnv: "OTHER_API_KEY", models: {} } } };
-  const e = stepEnv({ ...base, OTHER_API_KEY: "o", CELERIS_API_KEY: "b", UNRELATED: "u" }, { schedule: "poll", target: "react_frontend" }, seams);
+  const e = stepEnv({ ...base, OTHER_API_KEY: "o", CELERIS_API_KEY: "b", UNRELATED: "u" }, { schedule: "poll", target: "gitlab_sample" }, seams);
   expect(e).toMatchObject({ OTHER_API_KEY: "o", CELERIS_API_KEY: "b" });
   expect(e.TENSORX_API_KEY).toBeUndefined();
   expect(e.UNRELATED).toBeUndefined();
@@ -143,7 +143,7 @@ test("improveDue is true once a week per target and writes the time first", () =
 });
 
 test("an improve step gets FACTORY_SCHEDULE=improve", () => {
-  expect(stepEnv(base, { schedule: "improve", target: "react_frontend" })).toMatchObject({ FACTORY_SCHEDULE: "improve", FACTORY_PIPELINE: "" });
+  expect(stepEnv(base, { schedule: "improve", target: "gitlab_sample" })).toMatchObject({ FACTORY_SCHEDULE: "improve", FACTORY_PIPELINE: "" });
 });
 
 // The improve step clones into <cwd>/run/target, so each job needs a folder of its own: one shared folder would hand a

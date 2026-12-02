@@ -8,9 +8,9 @@ import { reply, screenData } from "./chat";
 import { openDb } from "./db";
 
 const ev = (type: RunEvent["type"], data: Record<string, unknown>, o: Partial<RunEvent> = {}): RunEvent =>
-  ({ id: randomUUID(), run: "r1", at: new Date().toISOString(), target: "react_frontend", ticket: "T-1", type, data, ...o }) as RunEvent;
+  ({ id: randomUUID(), run: "r1", at: new Date().toISOString(), target: "gitlab_sample", ticket: "T-1", type, data, ...o }) as RunEvent;
 
-const plan = { repo: "target", target: "react_frontend", summary: "Fix the nav", steps: ["Edit nav.tsx"] };
+const plan = { repo: "target", target: "gitlab_sample", summary: "Fix the nav", steps: ["Edit nav.tsx"] };
 const block = (p: unknown) => `\`\`\`plan\n${typeof p === "string" ? p : JSON.stringify(p)}\n\`\`\``;
 const asking = (answer: string) => {
   const calls: { system: string; messages: { role: string; content: string }[] }[] = [];

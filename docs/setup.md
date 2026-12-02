@@ -12,8 +12,8 @@ The GitLab project is `Ceresa/software-factory`.
 - [ ] Store the token as a masked, protected CI variable `FACTORY_GITLAB_TOKEN` of type **File**.
 - [ ] Signed in as the bot, create a pipeline trigger token. The finish pipeline only trusts build pipelines the bot started. Store it as a masked, protected CI variable `FACTORY_TRIGGER_TOKEN` of type **File**.
 - [ ] Check the license under Admin > License.
-  - Premium: give the bot merge rights by name on the protected branch of `react_frontend`.
-  - Free: make the bot a Maintainer of `react_frontend`.
+  - Premium: give the bot merge rights by name on the protected branch of each target repo.
+  - Free: make the bot a Maintainer of each target repo.
 
 ## 2. Other CI variables
 
@@ -31,7 +31,7 @@ Store each one as a masked, protected CI variable.
 
 - [ ] Make a relay bot user. On GitLab, give it Reporter on each target project and a token with the `api` scope, saved in the dashboard's `deploy/.env` as `TEAMS_RELAY_GITLAB_TOKEN`. On GitHub, give it read access to each target repo and a token that can write issue comments, saved as `TEAMS_RELAY_GITHUB_TOKEN`. Never make it Developer or give it write access, because then its own comments would count without a 👍.
 - [ ] Put the relay bot's username in each target file as `teamsRelay: <username>`. Without it, a 👍 on a relay comment does nothing.
-- [ ] For each target, in Teams, open the team, then Manage team, Apps, and Create an outgoing webhook. Name it, for example `factory-web`. Set the callback URL to `https://<DASHBOARD_HOST>/api/teams/<target>`. Teams shows a security token once. Put it in `deploy/.env` as `TEAMS_OUTGOING_TOKEN_<TARGET>`, with the target name in capitals and `-` as `_`, for example `TEAMS_OUTGOING_TOKEN_REACT_FRONTEND`. Restart the dashboard.
+- [ ] For each target, in Teams, open the team, then Manage team, Apps, and Create an outgoing webhook. Name it, for example `factory-web`. Set the callback URL to `https://<DASHBOARD_HOST>/api/teams/<target>`. Teams shows a security token once. Put it in `deploy/.env` as `TEAMS_OUTGOING_TOKEN_<TARGET>`, with the target name in capitals and `-` as `_`, for example `TEAMS_OUTGOING_TOKEN_GITLAB_SAMPLE`. Restart the dashboard.
 
 ## 3. Runner files (done in the repo)
 
@@ -70,7 +70,7 @@ Attach a firewall to the runner VMs (for example by label):
 ## 6. Agent files
 
 - [ ] From the repo root, run `bash /path/to/agent-config/sync.sh`. It copies `.agents/`.
-- [ ] Build the job image from `runner/Dockerfile` (see `docs/go-live.md`, section 3). It holds the pinned `claude` CLI and Pi in `/usr/local/bin`, which is on the fixed `PATH` of factory jobs, and `jq`, without which every agent job fails at `guardReady`.
+- [ ] Build the job image from `runner/Dockerfile`. It holds the pinned `claude` CLI and Pi in `/usr/local/bin`, which is on the fixed `PATH` of factory jobs, and `jq`, without which every agent job fails at `guardReady`.
 
 ## 7. Target webhook
 
@@ -250,6 +250,6 @@ The author takes each shot with `bash run/shoot.sh <url> <name> [width] [playwri
 Not yet proven in the sandbox. The spike (this command under `srt` on macOS, under `srt` in the runner image on Linux, and under Claude Code's sandbox) is still to run. A good result is a PNG of the app, not the "Opening your workspace" screen. Results:
 
 - [x] macOS under `srt` with `allowLocalBinding`: the target's own `npx playwright screenshot` (Playwright 1.64.1) shot a localhost page through `ms-playwright-sandbox`, on 2026-11-06. Without it, Chromium dies on `bootstrap_check_in`.
-- [x] macOS under `srt`: `bash run/shoot.sh` in the webapp clone started `npm run dev`, shot `/es/login` and stopped the server, on 2026-11-06.
+- [x] macOS under `srt`: `bash run/shoot.sh` in a target clone started `npm run dev`, shot `/es/login` and stopped the server, on 2026-11-06.
 - [ ] Linux, runner image under `srt`: not run yet
 - [ ] Claude Code sandbox: not run yet

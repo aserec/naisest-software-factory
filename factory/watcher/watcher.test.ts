@@ -205,7 +205,7 @@ test("evidence is fenced so a sample cannot close the block", () => {
 });
 
 // Dispatches from outside systems, through the same ticket flow.
-const dispatch = (o: Partial<Dispatch> = {}): Dispatch => ({ id: "s1", target: "react_frontend", source: "pip-audit", key: "requirements.txt", title: "2 vulnerable packages", details: "jinja2 3.1.2 GHSA-h5c8 fixed in 3.1.3", at: NOW.toISOString(), ...o });
+const dispatch = (o: Partial<Dispatch> = {}): Dispatch => ({ id: "s1", target: "gitlab_sample", source: "pip-audit", key: "requirements.txt", title: "2 vulnerable packages", details: "jinja2 3.1.2 GHSA-h5c8 fixed in 3.1.3", at: NOW.toISOString(), ...o });
 
 async function dispatches(list: Dispatch[], o: { tracker?: ReturnType<typeof fakeTracker>; writerOk?: boolean; writerFailsOn?: string; writerLocal?: string; language?: string } = {}) {
   const tracker = o.tracker ?? fakeTracker();

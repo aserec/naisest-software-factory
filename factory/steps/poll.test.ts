@@ -93,7 +93,7 @@ test("retry resumes nothing while retry is off", async () => {
 });
 
 // Task B5: the dashboard cancelled a pipeline that did not stop. The poller finishes the stop.
-const cancelled = (ticket: string) => ({ id: `q${ticket}`, kind: "stop" as const, run: "run-1", target: "react_frontend", ticket, user: "dev", at: "2026-10-29T00:00:00Z", outcome: "cancelled" as const });
+const cancelled = (ticket: string) => ({ id: `q${ticket}`, kind: "stop" as const, run: "run-1", target: "gitlab_sample", ticket, user: "dev", at: "2026-10-29T00:00:00Z", outcome: "cancelled" as const });
 test("a cancelled stop on a running ticket sets stopped, says why, and is marked done", async () => {
   const ctx = fakeCtx({ running: 1 });
   const dash = fakeDashboard({ requests: [cancelled("r0"), { ...cancelled("9"), outcome: "stopped" }, { ...cancelled("9"), kind: "restart" }] });
@@ -129,7 +129,7 @@ test("between local runs a stop no cancel reached counts as cancelled; during a 
 const deadRunCtx = () => {
   const ctx = fakeCtx({ running: 1 });
   const dash = fakeDashboard();
-  dash.send({ id: "e1", run: "dead-run", target: "react_frontend", ticket: "r0", at: new Date(Date.now() - 60_000).toISOString(), type: "run_start", data: {} } as never);
+  dash.send({ id: "e1", run: "dead-run", target: "gitlab_sample", ticket: "r0", at: new Date(Date.now() - 60_000).toISOString(), type: "run_start", data: {} } as never);
   ctx.dashboard = dash;
   return { ctx, dash };
 };
@@ -165,7 +165,7 @@ test("finishing cancelled stops does nothing while the dashboard is down", async
 });
 
 // Task B6: resume and restart requests from the dashboard. The poller serves them before it starts new runs.
-const request = (kind: "resume" | "restart" | "ready", ticket: string, o: object = {}) => ({ id: `q${ticket}`, kind, run: "run-1", target: "react_frontend", ticket, user: "ana", at: new Date().toISOString(), ...o });
+const request = (kind: "resume" | "restart" | "ready", ticket: string, o: object = {}) => ({ id: `q${ticket}`, kind, run: "run-1", target: "gitlab_sample", ticket, user: "ana", at: new Date().toISOString(), ...o });
 const stoppedCtx = (notes: string[]) => {
   const ctx = fakeCtx({ running: 1 });
   ctx.world.tracker.tickets.set("7", { ...ctx.world.tracker.tickets.get("9")!, ref: "7", state: "stopped" });

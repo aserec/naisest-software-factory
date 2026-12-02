@@ -6,7 +6,7 @@
 # Note that environment variables can be set in several places
 # See https://docs.gitlab.com/ci/variables/#cicd-variable-precedence
 # No pipeline until a runner with the `factory` tag exists: without one every job fails as stuck.
-# Set the CI/CD variable FACTORY_RUNNER=1 after registering the runner (docs/go-live.md section 3).
+# Set the CI/CD variable FACTORY_RUNNER=1 after registering the runner (docs/setup.md).
 workflow:
   rules:
   - if: $FACTORY_RUNNER
@@ -136,7 +136,7 @@ contract-real:
   tags: [factory]
   # A fixed image, never a variable: trigger callers can set any variable. Every target's jobImage must be
   # this image (makeContext in factory/compose.ts checks). It is runner/Dockerfile, with Chromium for the screenshots,
-  # built by job-image. ponytail: the main tag moves with each build; pin it by digest at go-live (docs/go-live.md).
+  # built by job-image. ponytail: the main tag moves with each build; pin it by digest (docs/setup.md).
   image: gitlab.example.com:5050/ceresa/software-factory/job:main
   timeout: 3h
   before_script:

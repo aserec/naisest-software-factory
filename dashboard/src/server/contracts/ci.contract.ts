@@ -24,15 +24,15 @@ export function ciContract(name: string, make: (seed: CiSeed) => CiWorld, { list
 
     test("startDispatch starts the dispatch run of the target", async () => {
       const w = make({ jobs: [], events: [] });
-      await w.ci.startDispatch("react_frontend");
-      expect(w.dispatched()).toEqual(["react_frontend"]);
+      await w.ci.startDispatch("gitlab_sample");
+      expect(w.dispatched()).toEqual(["gitlab_sample"]);
     });
 
     test("cancel and startDispatch throw when the CI refuses", async () => {
       const w = make({ jobs: [], events: [] });
       w.refuse();
       await expect(w.ci.cancel("7")).rejects.toThrow();
-      await expect(w.ci.startDispatch("react_frontend")).rejects.toThrow();
+      await expect(w.ci.startDispatch("gitlab_sample")).rejects.toThrow();
     });
 
     test(listsJobs ? "runningJobs and jobLog give the running jobs and their log" : "runningJobs and jobLog say not set up", async () => {

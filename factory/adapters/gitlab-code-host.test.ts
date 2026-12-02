@@ -4,7 +4,7 @@ import { GitLab } from "../gitlab";
 import { FACTORY_GIT_EMAIL } from "../repo";
 import { makeGitLabCodeHost } from "./gitlab-code-host";
 
-const PATH = "acme/web/react_frontend";
+const PATH = "acme/web/gitlab_sample";
 
 // One answer per URL path; everything else is 404. Calls are recorded. A route can be a function of the call.
 let calls: { url: string; method: string; body?: any }[] = [];

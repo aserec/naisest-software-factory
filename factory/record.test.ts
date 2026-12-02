@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { addStep, formatResult, loadRecord, newRecord, runFacts, saveRecord, type RequestRound, type RunRecord } from "./record";
 
 const sampleRecord: RunRecord = {
-  workItem: "react_frontend#8",
+  workItem: "gitlab_sample#8",
   startedAt: "2026-10-28T12:00:00Z",
   steps: [
     { step: "triage", at: "2026-10-28T12:01:00Z", data: { clarity: 8 } },

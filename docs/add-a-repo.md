@@ -11,7 +11,7 @@ Do these steps for each new target repo. Replace `<name>` with the target name.
 - [ ] Set the project's merge method to "Fast-forward merge" and the squash setting to "Allow", "Encourage" or "Require". The merge method applies to `master` too.
 - [ ] Give the base branch no required approval rule for factory merge requests. The bot cannot approve its own merge request, so a required approval makes every auto merge fail.
 - [ ] Run a branch pipeline on pushes to the base branch, and a merge request pipeline for merge requests into it. Without the branch pipeline, verify waits an hour and blocks every merge.
-- [ ] Set the `.factory.yml` commands on the dashboard's Settings page, or add `.factory.yml` at the repo root in a merge request that a person reviews. The Settings page wins when both exist. Required keys: `install`, `lint`, `test`, `build`. Optional: `smoke`. See `docs/targets/react_frontend.factory.yml`.
+- [ ] Set the `.factory.yml` commands on the dashboard's Settings page, or add `.factory.yml` at the repo root in a merge request that a person reviews. The Settings page wins when both exist. Required keys: `install`, `lint`, `test`, `build`. Optional: `smoke`.
   ```yaml
   install: pnpm install --frozen-lockfile
   lint: pnpm lint
@@ -37,7 +37,7 @@ Do these steps for each new target repo. Replace `<name>` with the target name.
 
 ## 2. In this repo
 
-- [ ] Add `targets/<name>.yml` on the machine that runs the factory. Git ignores it, so it stays out of this repo. Copy `factory/fixtures/targets/react_frontend.yml`. Set `projectPath`, `baseBranch` (the branch the factory clones, targets and merges into, for example `develop`; required), `defaultApprover` (a real GitLab username), `jobImage` (must be the image in `.gitlab-ci.yml`), `maxChangedLines` (optional; leave it out for no line limit), `protectedPaths` (`.factory/**` is always added), `dependencyFiles` and `language` (optional, for example `Spanish`: the agents write comments, questions, commit messages and pull requests in it; leave it out for English).
+- [ ] Add `targets/<name>.yml` on the machine that runs the factory. Git ignores it, so it stays out of this repo. Copy `factory/fixtures/targets/gitlab_sample.yml`. Set `projectPath`, `baseBranch` (the branch the factory clones, targets and merges into, for example `develop`; required), `defaultApprover` (a real GitLab username), `jobImage` (must be the image in `.gitlab-ci.yml`), `maxChangedLines` (optional; leave it out for no line limit), `protectedPaths` (`.factory/**` is always added), `dependencyFiles` and `language` (optional, for example `Spanish`: the agents write comments, questions, commit messages and pull requests in it; leave it out for English).
 - [ ] `<name>` must match the file name. Other names stop the job.
 
 ## 3. Schedules
@@ -54,7 +54,7 @@ Create three schedules for the target (Build > Pipeline schedules). Sign in as t
 
 ## A repo on GitHub
 
-The target file picks `tracker: github-project` (or `github`) and `codeHost: github`, which replace `seams.yml` for that target only. See `factory/fixtures/targets/core_app.yml`.
+The target file picks `tracker: github-project` (or `github`) and `codeHost: github`, which replace `seams.yml` for that target only. See `factory/fixtures/targets/github_sample.yml`.
 
 - [ ] Until the factory has its own GitHub account, a token of a person's account works with `sharedAccount: true` in the target: that person's Ready counts, and the factory tells its own comments apart by the AI line.
 - [ ] Set `githubRepo` (`owner/name`), `githubProject` (the board number from its URL) and `defaultApprover` (a GitHub login).

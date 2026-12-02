@@ -33,7 +33,7 @@ export function screenData(db: Db, path: string): unknown {
 
 // Copied from .agents/skills/watch-factory/SKILL.md, section 2.
 const RULES = `Healthy, nothing to fix:
-- A run ends at needs_approval with a changeUrl. The webapp has no CI, so every webapp run ends there.
+- A run ends at needs_approval with a changeUrl. A target with no CI ends every run there.
 - A triage outcome other than go, such as a duplicate or a ticket that is unclear.
 - "N ready ticket(s) wait" while two runs per target are active.
 

@@ -74,5 +74,5 @@ test("reads, pulls and builds pass, and calls a compose stack never makes are re
 });
 
 test("the allowed projects are the targets' repo names, as compose names a clone's project", () => {
-  expect(targetProjects().sort()).toEqual(["core-app", "events-app", "react_frontend"]);
+  expect(targetProjects().sort()).toEqual(["github-sample", "github-user-sample", "gitlab_sample"]);
 });

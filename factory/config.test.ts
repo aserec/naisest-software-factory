@@ -66,15 +66,15 @@ test("an images entry must name a model of the provider", () => {
   expect(() => loadSeams(edited("seams.yml", "z-ai/glm-5.3-flash: glm },", "z-ai/glm-5.3-flash: glm }, images: [nope],"))).toThrow("seams.yml providers.tensorx.images: model nope is not in models");
   expect(() => loadSeams(edited("seams.yml", "prices: { deepseek/deepseek-v4.1-flash-1017:", "prices: { nope:"))).toThrow("seams.yml providers.tensorx.prices: model nope is not in models");
 });
-test("react_frontend target has no line limit and has the protected paths", () => {
-  const t = loadTarget("react_frontend", { defaultApprover: "approver" });
+test("gitlab_sample target has no line limit and has the protected paths", () => {
+  const t = loadTarget("gitlab_sample", { defaultApprover: "approver" });
   expect(t.maxChangedLines).toBeUndefined();
   expect(t.protectedPaths).toEqual(expect.arrayContaining([".gitlab-ci.yml", ".factory.yml", "CLAUDE.md", "AGENTS.md", ".claude/**", ".agents/**", "**/Dockerfile*", "**/.gitattributes"]));
 });
 test("every target protects .factory/**, even one that lists no protectedPaths", () => {
-  const t = loadTarget("react_frontend", { defaultApprover: "approver", protectedPaths: undefined });
+  const t = loadTarget("gitlab_sample", { defaultApprover: "approver", protectedPaths: undefined });
   expect(checkHardRules([{ oldPath: ".factory/author.md", newPath: ".factory/author.md", added: 1, removed: 0, binary: false }], "", t, true).find((r) => r.rule === "protected-path")!.passed).toBe(false);
-  expect(loadTarget("react_frontend", { defaultApprover: "approver", protectedPaths: ["a/**"] }).protectedPaths).toEqual(["a/**", ".factory/**"]);
+  expect(loadTarget("gitlab_sample", { defaultApprover: "approver", protectedPaths: ["a/**"] }).protectedPaths).toEqual(["a/**", ".factory/**"]);
 });
 test(".factory.yml without build is rejected", () => {
   expect(() => parseFactoryFile("lint: pnpm lint\ntest: pnpm test")).toThrow(/build/);
@@ -84,8 +84,8 @@ test(".factory.yml without install is rejected", () => {
   expect(parseFactoryFile("install: pnpm install --frozen-lockfile\nlint: a\ntest: b\nbuild: c").install).toBe("pnpm install --frozen-lockfile");
 });
 test("a target with a REPLACE_WITH_ placeholder is refused with a clear error", () => {
-  expect(() => loadTarget("react_frontend", { defaultApprover: "REPLACE_WITH_GITLAB_USERNAME" })).toThrow(/targets\/react_frontend\.yml: defaultApprover is still a placeholder/);
-  expect(loadTarget("react_frontend", { defaultApprover: "kirill" }).defaultApprover).toBe("kirill");
+  expect(() => loadTarget("gitlab_sample", { defaultApprover: "REPLACE_WITH_GITLAB_USERNAME" })).toThrow(/targets\/gitlab_sample\.yml: defaultApprover is still a placeholder/);
+  expect(loadTarget("gitlab_sample", { defaultApprover: "kirill" }).defaultApprover).toBe("kirill");
 });
 
 const BASE = "install: i\nlint: l\ntest: t\nbuild: b\n";
@@ -100,9 +100,9 @@ test("previewUrl may hold {port}, the run's own port", () => {
   expect(() => parseFactoryFile(BASE + "preview: pnpm dev\npreviewUrl: not-a-url-{port}\n")).toThrow();
 });
 test("a target names its base branch; a missing or empty one is refused", () => {
-  expect(loadTarget("react_frontend").baseBranch).toBe("develop");
-  expect(() => loadTarget("react_frontend", { baseBranch: "" })).toThrow(/targets\/react_frontend\.yml: baseBranch/);
-  expect(() => loadTarget("react_frontend", { baseBranch: undefined })).toThrow(/baseBranch Required/);
+  expect(loadTarget("gitlab_sample").baseBranch).toBe("develop");
+  expect(() => loadTarget("gitlab_sample", { baseBranch: "" })).toThrow(/targets\/gitlab_sample\.yml: baseBranch/);
+  expect(() => loadTarget("gitlab_sample", { baseBranch: undefined })).toThrow(/baseBranch Required/);
 });
 // Sets dashboardUrl itself, so these tests hold whatever the committed seams.yml says.
 const withUrl = (url: string) => edited("seams.yml", /^dashboardUrl: .*$/m, `dashboardUrl: ${url}`);
@@ -125,8 +125,8 @@ test("a dashboardUrl that is not an https address is refused, so the token never
   }
 });
 test("a target may set stuckMinutes, and a zero or negative value is refused", () => {
-  expect(loadTarget("react_frontend", { defaultApprover: "kirill", stuckMinutes: { verify: 30 } }).stuckMinutes).toEqual({ verify: 30 });
-  expect(() => loadTarget("react_frontend", { defaultApprover: "kirill", stuckMinutes: { verify: 0 } })).toThrow(/stuckMinutes/);
+  expect(loadTarget("gitlab_sample", { defaultApprover: "kirill", stuckMinutes: { verify: 30 } }).stuckMinutes).toEqual({ verify: 30 });
+  expect(() => loadTarget("gitlab_sample", { defaultApprover: "kirill", stuckMinutes: { verify: 0 } })).toThrow(/stuckMinutes/);
 });
 
 test("providerKeys lists every provider key once, then the Jev key", () => {

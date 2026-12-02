@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local trial of the build pipeline on one ticket of FACTORY_TARGET (default react_frontend). Needs
+# Local trial of the build pipeline on one ticket of FACTORY_TARGET, the name of a file in targets/. Needs
 # FACTORY_DASHBOARD_TOKEN (the dashboard's value), and GL_TOKEN or FACTORY_GITHUB_TOKEN for the target's tracker and code host. FACTORY_DASHBOARD_URL defaults to https://localhost:3000, trusted through mkcert's root CA.
 # Usage: ./local-run.sh <ticket iid> [step to start from]
 # With a step, the run goes on from that step with the kept run/ dir (its record and clone) instead of starting over.
@@ -25,7 +25,8 @@ if [ -n "$from" ]; then
   case " ${steps[*]} " in *" $from "*) ;; *) echo "unknown step $from, use one of: ${steps[*]}"; exit 1 ;; esac
   [ -f run/record.json ] || { echo "no run/record.json to go on from"; exit 1; }
 fi
-target=${FACTORY_TARGET:-react_frontend}
+target=${FACTORY_TARGET:?set FACTORY_TARGET to the name of a file in targets/}
+[ -f "$root/targets/$target.yml" ] || { echo "no targets/$target.yml"; exit 1; }
 [ -n "${GL_TOKEN:-}${FACTORY_GITHUB_TOKEN:-}" ] || { echo "set GL_TOKEN or FACTORY_GITHUB_TOKEN"; exit 1; }
 : "${FACTORY_DASHBOARD_TOKEN:?FACTORY_DASHBOARD_TOKEN is not set}"
 secrets="$root/.cache/tmp${slot:+/${slot#-}}" # under the only dir the CI adapter reads secret files from

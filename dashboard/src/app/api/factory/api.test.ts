@@ -153,9 +153,9 @@ describe("dispatches", async () => {
   const { POST: postDispatch } = await import("../dispatches/route");
   const { GET: getDispatches } = await import("./dispatches/route");
   const { POST: postDispatchDone } = await import("./dispatches/[id]/done/route");
-  const body = { target: "react_frontend", source: "pip-audit", key: "requirements.txt", title: "vulnerable", details: "jinja2 3.1.2" };
+  const body = { target: "gitlab_sample", source: "pip-audit", key: "requirements.txt", title: "vulnerable", details: "jinja2 3.1.2" };
   const dispatch = (b: unknown, token = "dispatch-token") => postDispatch(new Request("http://x/api/dispatches", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(b) }));
-  const pending = (headers: Record<string, string> = auth) => getDispatches(new Request("http://x/api/factory/dispatches?target=react_frontend", { headers }));
+  const pending = (headers: Record<string, string> = auth) => getDispatches(new Request("http://x/api/factory/dispatches?target=gitlab_sample", { headers }));
 
   it("takes a dispatch with the dispatch token only, and the dispatch token reads nothing", async () => {
     expect((await dispatch(body, "secret-token")).status).toBe(401);
@@ -164,7 +164,7 @@ describe("dispatches", async () => {
     expect(r.status).toBe(202);
     expect(started).toEqual([]); // the answer does not wait for the CI
     await Promise.all(afterAnswer.splice(0).map((fn) => fn()));
-    expect(started).toEqual(["react_frontend"]); // the run starts at once, not on a schedule
+    expect(started).toEqual(["gitlab_sample"]); // the run starts at once, not on a schedule
     const { id } = (await r.json()) as { id: string };
     expect(((await (await pending()).json()) as { id: string }[]).map((s) => s.id)).toContain(id);
     await postDispatchDone(new Request("http://x", { method: "POST", headers: auth }), { params: Promise.resolve({ id }) });
@@ -177,7 +177,7 @@ describe("dispatches", async () => {
     const b = getDb().addDispatch(body);
     await markDone(a.id, "https://gl/issues/7");
     await markDone(b.id, "javascript:alert(1)");
-    const log = getDb().dispatchLog("react_frontend", 50);
+    const log = getDb().dispatchLog("gitlab_sample", 50);
     expect(log.find((d) => d.id === a.id)?.workItem).toBe("https://gl/issues/7");
     expect(log.find((d) => d.id === b.id)).toMatchObject({ id: b.id, doneAt: expect.any(String) });
     expect(log.find((d) => d.id === b.id)?.workItem).toBeUndefined();

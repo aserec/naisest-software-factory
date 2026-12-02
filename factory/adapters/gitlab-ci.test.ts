@@ -12,7 +12,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), "ci-"));
 function setup(o: Record<string, string> = {}, files: Record<string, string> = { gl: "glpat-x", teams: "https://t" }) {
   const dir = tmp();
   for (const [name, v] of Object.entries(files)) writeFileSync(join(dir, name), `${v}\n`);
-  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "react_frontend", FACTORY_GITLAB_TOKEN: join(dir, "gl"), TEAMS_WEBHOOK_URL: join(dir, "teams"), ...o };
+  const env = { CI_SERVER_URL: GITLAB_URL, CI_PROJECT_ID: "3", FACTORY_PIPELINE: "build", FACTORY_TARGET: "gitlab_sample", FACTORY_GITLAB_TOKEN: join(dir, "gl"), TEAMS_WEBHOOK_URL: join(dir, "teams"), ...o };
   return { dir, env };
 }
 const ci = (o: Record<string, string> = {}) => {
@@ -100,7 +100,7 @@ describe("start", () => {
     expect(await runner().start({ kind: "finish", ticket: "8", change: "5", buildRun: "41", skipApply: true })).toBe("https://gitlab.example/p/-/pipelines/77");
     expect(posted[0].url).toBe(`${GITLAB_URL}/api/v4/projects/3/trigger/pipeline`);
     expect(Object.fromEntries(posted[0].body)).toEqual({
-      token: "trigger-token", ref: "main", "variables[FACTORY_PIPELINE]": "finish", "variables[FACTORY_TARGET]": "react_frontend",
+      token: "trigger-token", ref: "main", "variables[FACTORY_PIPELINE]": "finish", "variables[FACTORY_TARGET]": "gitlab_sample",
       "variables[FACTORY_WORK_ITEM_IID]": "8", "variables[FACTORY_MR_IID]": "5", "variables[FACTORY_BUILD_PIPELINE_ID]": "41", "variables[FACTORY_SKIP_APPLY]": "1",
     });
   });

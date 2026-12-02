@@ -98,17 +98,17 @@ test("every call carries the bearer token, and control and requestDone use the f
   const dash = makeHttpDashboard("https://d.example", "tok", fetchFn);
   dash.send(event(1));
   await dash.flush();
-  await dash.control("react_frontend", "42");
+  await dash.control("gitlab_sample", "42");
   await dash.requestDone("a/b", "refused");
-  await dash.polling("react_frontend", true);
+  await dash.polling("gitlab_sample", true);
   expect(seen.map((s) => [s.method ?? "GET", s.url, s.auth])).toEqual([
     ["POST", "https://d.example/api/events", "Bearer tok"],
-    ["GET", "https://d.example/api/factory/control?target=react_frontend&run=42", "Bearer tok"],
+    ["GET", "https://d.example/api/factory/control?target=gitlab_sample&run=42", "Bearer tok"],
     ["POST", "https://d.example/api/factory/requests/a%2Fb/done", "Bearer tok"],
     ["POST", "https://d.example/api/factory/polling", "Bearer tok"],
   ]);
   expect(seen[2].body).toBe('{"outcome":"refused"}');
-  expect(seen[3].body).toBe('{"target":"react_frontend","on":true}');
+  expect(seen[3].body).toBe('{"target":"gitlab_sample","on":true}');
 });
 
 test("polling never throws, so a dead dashboard does not stop the poll tick", async () => {
@@ -128,8 +128,8 @@ test("history repeats each type in the URL, returns the events, and throws on an
   const events = [event(1), event(2)];
   const fetchFn = (async (url: string) => (seen.push(url), new Response(JSON.stringify(events)))) as unknown as typeof fetch;
   const dash = makeHttpDashboard("https://d.example", "tok", fetchFn);
-  expect(await dash.history("react_frontend", "2026-01-01T00:00:00.000Z", ["run_start", "decision"])).toEqual(events);
-  expect(seen).toEqual(["https://d.example/api/factory/history?target=react_frontend&since=2026-01-01T00%3A00%3A00.000Z&type=run_start&type=decision"]);
+  expect(await dash.history("gitlab_sample", "2026-01-01T00:00:00.000Z", ["run_start", "decision"])).toEqual(events);
+  expect(seen).toEqual(["https://d.example/api/factory/history?target=gitlab_sample&since=2026-01-01T00%3A00%3A00.000Z&type=run_start&type=decision"]);
   const failing = makeHttpDashboard("https://d.example", "tok", (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch);
   await expect(failing.history("t", "2026-01-01", ["run_start"])).rejects.toThrow("HTTP 500");
   const down = makeHttpDashboard("https://d.example", "tok", (async () => { throw new Error("ECONNREFUSED"); }) as unknown as typeof fetch);

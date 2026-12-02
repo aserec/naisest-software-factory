@@ -70,7 +70,7 @@ async function world(o: Options = {}) {
       await host.openChange(`factory/${n}-work`, `Work ${n}`, "x", String(n));
       host.mergeByPerson(String(n - 3));
       host.commits.set(String(n - 3), [{ sha: "a", byFactory: true }]);
-      dashboard.events.push({ id: `d${n}`, run: `r${n}`, at: "2026-11-01T12:00:00.000Z", target: "react_frontend", ticket: String(n), type: "decision", data: { auto: false, reasons: ["protected path touched"] } });
+      dashboard.events.push({ id: `d${n}`, run: `r${n}`, at: "2026-11-01T12:00:00.000Z", target: "gitlab_sample", ticket: String(n), type: "decision", data: { auto: false, reasons: ["protected path touched"] } });
     }
   }
   // The fake host knows one head. The change the factory opens has the commit the factory just pushed.
@@ -89,7 +89,7 @@ async function world(o: Options = {}) {
   const ctx: StepContext = {
     tracker, codeHost: host, ci: fakeCi(), judge, chat: undefined as never, dashboard,
     harnesses: { "claude-code": harness, pi: harness }, seams, record: newRecord(),
-    target: loadTarget("react_frontend", { defaultApprover: "approver" }), router: loadRouter(undefined, seams), dir, repo, sleep: async () => {},
+    target: loadTarget("gitlab_sample", { defaultApprover: "approver" }), router: loadRouter(undefined, seams), dir, repo, sleep: async () => {},
   };
 
   return { server, ctx, host, dashboard, harness, pushed, outside };

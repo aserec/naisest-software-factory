@@ -27,7 +27,7 @@ Run these from the repo root:
 ```bash
 ./local-factory.sh status
 # status also lists each ticket in progress and its slot; log lines of a run start with [<slot>]
-grep -v 'ready ticket(s) wait' ../software-factory.cache/factory.log | tail -60
+grep -v 'ready ticket(s) wait' .cache/factory.log | tail -60
 sqlite3 .cache/factory.db "select at,target,ticket,step,type,substr(data,1,600) from events
   where at > '<last check, ISO UTC>' and type in ('error','run_end','decision','label_change') order by seq"
 ```
@@ -42,7 +42,7 @@ Sort every `error` event, `blocked` run end, failed poll line and `ended with an
 
 #### Healthy
 
-- A run ends at `needs_approval` with a `changeUrl`. The webapp has no CI, so every webapp run ends there.
+- A run ends at `needs_approval` with a `changeUrl`. A target with no CI ends every run there.
 - A triage outcome other than `go`, such as a duplicate or a ticket that is unclear.
 - "N ready ticket(s) wait" while a target has its `maxRuns` active (`targets/<name>.yml`, default 2).
 
@@ -83,7 +83,7 @@ Each step is a fresh `node --import tsx factory/steps/<step>.ts` process, so a f
 2. The fix changed `local-factory.sh` itself, or an environment variable the loop passes.
 3. The loop process is stuck: no log line and no event for longer than the slowest step takes.
 
-To restart, wait until `status` lists no ticket in progress so no run is cut, then run `factory-musica stop` and `factory-musica start` in the user's zsh. These functions set the tokens and `SLACK_WEBHOOK_URL`. When the shell functions are not available to you, give the user the two commands with the `!` prefix. To retry a ticket blocked by a factory error, set it Ready again on the board.
+To restart, wait until `status` lists no ticket in progress so no run is cut, then run `factory-gh stop` and `factory-gh start` in the user's zsh. The function sets the tokens and `SLACK_WEBHOOK_URL`, and the loop reads its targets from `targets/*.yml`. When the shell functions are not available to you, give the user the two commands with the `!` prefix. To retry a ticket blocked by a factory error, set it Ready again on the board.
 
 Done when the loop runs with the fix, or you stated why no restart was needed.
 
@@ -115,14 +115,14 @@ Result: factory-side. Fix the sandbox settings in factory code, run the tests,
 ### Factory-side failure, restart
 
 ```text
-Input:  log shows "Error: SLACK_WEBHOOK_URL is not set" and "the core_app poll failed" every minute.
+Input:  log shows "Error: SLACK_WEBHOOK_URL is not set" and "the <target> poll failed" every minute.
 Result: factory-side. The loop started without the variable. Wait for no ticket in progress,
-        then factory-musica stop and factory-musica start.
+        then factory-gh stop and factory-gh start.
 ```
 
 ## Prerequisites
 
-The repo is the software-factory checkout, with `.cache/factory.db` and `../software-factory.cache/factory.log`. `sqlite3` is on PATH. The user's zsh defines `factory-musica` and `sf`.
+The repo is the software-factory checkout, with `.cache/factory.db` and `.cache/factory.log`. `sqlite3` is on PATH. The user's zsh defines `factory-gh` and `sf`.
 
 ## Limitations
 

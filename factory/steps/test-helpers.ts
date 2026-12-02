@@ -197,7 +197,7 @@ export function fakeWorld(o: WorldOptions = {}) {
     harnesses,
     seams,
     record: newRecord(),
-    target: loadTarget("react_frontend", { defaultApprover: "approver" }),
+    target: loadTarget("gitlab_sample", { defaultApprover: "approver" }),
     router,
     dir: join(mkdtempSync(join(tmpdir(), "run-")), "target"), // emit writes events.jsonl in its parent
     repo,
@@ -319,7 +319,7 @@ export function runFinishPipeline(w: World, o: { decision?: "auto" | "needs_appr
   w.tracker.tickets.get("8")!.state = "running";
   w.openChange();
   // Typed by the steps' own data types, so these fixtures cannot drift from what the build run saves.
-  let r = { ...newRecord(), workItem: "acme/web/react_frontend#8" };
+  let r = { ...newRecord(), workItem: "acme/web/gitlab_sample#8" };
   const add = <K extends StepName>(step: K, d: StepData[K]) => void (r = addStep(r, step, d));
   add("event", { ticket: "8" });
   add("prepare-patch", { sessionId: "sess-1", commands: { install: "i", lint: "l", test: "t", build: "b", ...(o.smoke ? { smoke: o.smoke } : {}) } });

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local factory: every minute it asks each target's tracker for ready tickets and runs each one with local-run.sh.
 # Each target runs up to its maxRuns (targets/<name>.yml, default 2) tickets at once, each in its own slot dir slots/<target>-<n>,
-# with its output in factory.log, every line prefixed with the slot. FACTORY_TARGET names the targets, space-separated (default react_frontend). Needs
+# with its output in factory.log, every line prefixed with the slot. The targets are the files in targets/, which git ignores. Needs
 # FACTORY_DASHBOARD_TOKEN (the dashboard's value), and GL_TOKEN or FACTORY_GITHUB_TOKEN for the targets' tracker and code host. FACTORY_DASHBOARD_URL defaults to https://localhost:3000, trusted through mkcert's root CA.
 # ./sf starts, stops and shows this with the dashboard. Usage: ./local-factory.sh start|stop|status   (run: the same loop in the foreground)
 #        ./local-factory.sh fixer-start|fixer-stop|fixer-status   (the fix worker for plans approved in the dashboard chat;
@@ -26,7 +26,12 @@ drop_tokens() { local d; for d in "$secrets" "$secrets"/*/; do rm -f "$d/gl" "$d
 busy() { [ -f "$1/pid" ] && ps -p "$(cat "$1/pid")" -o command= 2>/dev/null | grep -q "local-factory.sh run"; }
 # The tickets that run now, one "<slot> <ticket>" per line.
 in_progress() { local d; for d in "$slotdir"/*/; do d=${d%/}; busy "$d" && echo "$(basename "$d") $(cat "$d/ticket" 2>/dev/null)"; done; return 0; }
-targets=${FACTORY_TARGET:-react_frontend}
+# The targets: each targets/<name>.yml, read on every start. Targets with maxRuns: 1 first: their .factory.yml starts the
+# preview on the fixed port 3910, and only the first target's slot 1 gets 3910 (slot_port).
+target_files=$(ls targets/*.yml 2>/dev/null || true)
+single=$( [ -z "$target_files" ] || grep -lx 'maxRuns: 1' $target_files || true)
+targets=$(for f in $single $( [ -z "$target_files" ] || grep -Lx 'maxRuns: 1' $target_files || true); do basename "$f" .yml; done | paste -sd' ' -)
+need_targets() { [ -n "$targets" ] || { echo "No target in targets/: copy a sample from factory/fixtures/targets/"; exit 1; }; }
 # This factory's own ID, made once. A ticket it sets running is its own: another factory skips it until a person sets it ready again.
 [ -s "$state/factory-id" ] || uuidgen | tr 'A-Z' 'a-z' | cut -c1-8 > "$state/factory-id"
 export FACTORY_ID=${FACTORY_ID:-$(cat "$state/factory-id")}
@@ -57,7 +62,7 @@ free_slot() { local n; for n in $(seq 1 "$(max_runs "$1")"); do busy "$slotdir/$
 # Every slot dir, not only 1..maxRuns: a run in a slot above a lowered maxRuns is still alive.
 alive() { local d; for d in "$slotdir/$1"-*/; do d=${d%/}; busy "$d" && cat "$d/ticket"; done | paste -sd, -; }
 # The port {port} in the .factory.yml commands stands for in slot dir $2 of target $1: 3910, 10 more for each target
-# before it in FACTORY_TARGET, plus the slot number less 1. So no two slots share a dev server port.
+# before it in $targets, plus the slot number less 1. So no two slots share a dev server port.
 slot_port() { local i=0 t; for t in $targets; do [ "$t" = "$1" ] && break; i=$((i + 1)); done; echo $((3910 + i * 10 + ${2##*-} - 1)); }
 # Runs entry $3 (ticket[:build run:change]) of target $1 in slot dir $2, in the background.
 start_run() {
@@ -83,11 +88,12 @@ start_run() {
 case "${1:-}" in
   start)
     need_tokens
+    need_targets
     if running; then echo "The factory already runs, pid $(cat "$pidfile")"; exit 1; fi
     set -m # own process group, so stop also ends the run in progress
     nohup "$0" run >> "$log" 2>&1 &
     echo $! > "$pidfile"
-    echo "The factory runs, pid $!. Log: $log"
+    echo "The factory runs for $targets, pid $!. Log: $log"
     ;;
   stop)
     if ! running; then echo "The factory does not run"; rm -f "$pidfile"; drop_tokens; exit 0; fi
@@ -101,6 +107,7 @@ case "${1:-}" in
     ;;
   status)
     if running; then echo "The factory $FACTORY_ID runs, pid $(cat "$pidfile"). Log: $log"; else echo "The factory $FACTORY_ID does not run"; fi
+    echo "Targets in targets/: ${targets:-none}"
     in_progress | while read -r slot ticket; do echo "Ticket $ticket runs in slot $slot"; done
     ;;
   fixer-start)
@@ -123,6 +130,7 @@ case "${1:-}" in
     ;;
   run)
     need_tokens
+    need_targets
     trap drop_tokens EXIT
     trap 'exit 143' TERM INT # bash skips the EXIT trap when an untrapped signal kills it
     # An entry the poll handed out while every slot of its target was busy, as "<target> <entry>": it starts once one is free.

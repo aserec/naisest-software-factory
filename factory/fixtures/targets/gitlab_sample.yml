@@ -1,5 +1,5 @@
-name: react_frontend
-projectPath: acme/web/react_frontend
+name: gitlab_sample
+projectPath: acme/web/gitlab_sample
 baseBranch: develop
 defaultApprover: Ceresa
 jobImage: gitlab.example.com:5050/ceresa/software-factory/job:main
