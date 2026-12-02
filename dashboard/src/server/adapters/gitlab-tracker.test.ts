@@ -21,7 +21,7 @@ function fakeGitLab(seed: Seed[], mrs: unknown[] = []) {
     const project = decodeURIComponent(/projects\/([^/]+)\/issues/.exec(url)![1]);
     return Response.json(seed.filter((s) => `factory_${s.state}` === label).map((s) => ({
       iid: Number(s.ticket), title: s.title, web_url: `https://gitlab.test/${project}/-/issues/${s.ticket}`, updated_at: "2026-10-29T10:00:00Z", state: s.closed ? "closed" : "opened",
-      labels: [label, ...(s.risk ? [`factory_risk_${s.risk}`] : [])],
+      labels: [label, ...(s.risk ? [`factory_risk_${s.risk}`] : []), ...(s.owner ? [`factory_owner_${s.owner}`] : [])],
     })));
   }) as unknown as typeof fetch;
   return { fn, calls };

@@ -1,5 +1,8 @@
-import { expect, test } from "vitest";
-import { boardWithRuns } from "./board";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { boardWithRuns, localFactoryId } from "./board";
 import { openDb } from "./db";
 import type { RunEvent } from "software-factory/run-events";
 
@@ -32,4 +35,21 @@ test("a card counts the conflict rounds that reached a decision, across runs, an
   ]);
   const items = boardWithRuns([{ ...row, ticket: "1", state: "needs_approval" }, { ...row, ticket: "2", state: "running" }], db, [], new Date());
   expect(items.map((i) => [i.resolvedCount, i.resolvedAt])).toEqual([[2, "2026-01-03T11:00:00Z"], [undefined, undefined]]);
+});
+
+test("a card another factory took is not mine, one this factory took is, and a card no factory took is neither", () => {
+  const db = openDb(":memory:");
+  const items = boardWithRuns([{ ...row, ticket: "1", state: "running", owner: "aaaa1111" }, { ...row, ticket: "2", state: "running", owner: "bbbb2222" }, { ...row, ticket: "3", state: "ready" }], db, [], new Date(), "aaaa1111");
+  expect(items.map((i) => i.mine)).toEqual([true, false, undefined]);
+});
+
+test("the local factory ID is FACTORY_ID from .env, else the ID local-factory.sh made, else none", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "factory-id-")), "factory-id");
+  vi.stubEnv("FACTORY_ID", "");
+  expect(localFactoryId(file)).toBeUndefined();
+  writeFileSync(file, "3cf9c9ca\n");
+  expect(localFactoryId(file)).toBe("3cf9c9ca");
+  vi.stubEnv("FACTORY_ID", "danel");
+  expect(localFactoryId(file)).toBe("danel");
+  vi.unstubAllEnvs();
 });

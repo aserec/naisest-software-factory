@@ -1,6 +1,6 @@
 // The board of targets whose work items are GitHub issues (tracker github) or cards on a GitHub board (github-project), read with GITHUB_READ_TOKEN.
 import { NotSetUp } from "../not-set-up";
-import { STATES, addBlockers, triageRisk, type BoardRow, type ChangeView, type FactoryState, type Tracker } from "../seams";
+import { STATES, addBlockers, factoryOwner, triageRisk, type BoardRow, type ChangeView, type FactoryState, type Tracker } from "../seams";
 import { githubApi } from "./github-url";
 import { timeout } from "./timeout";
 
@@ -19,7 +19,8 @@ export function changeOfPrs(prs: Pr[]): ChangeView {
 }
 
 type Card = { state: FactoryState; repo: string; number: number; title: string; url: string; updatedAt: string; boardUrl: string; closed: boolean };
-type Details = ChangeView & { risk?: BoardRow["risk"]; blockedBy?: string[] };
+type Details = ChangeView & { risk?: BoardRow["risk"]; owner?: string; blockedBy?: string[] };
+const labelsView = (labels: string[]) => ({ risk: triageRisk(labels), owner: factoryOwner(labels) });
 
 // A card's column, open or closed, and title: each board read asks only this, for 1 GraphQL point. Its details (risk,
 // PR, blockers) cost more and change less, so they are read at most every DETAILS_MS, and never for a Done card.
@@ -98,7 +99,7 @@ export function makeGitHubTracker(fetchFn: typeof fetch = fetch, now: () => numb
         const c = n.content;
         if (c?.url === undefined) return;
         const ready = c.state === "OPEN" && n.fieldValueByName && columnState(n.fieldValueByName.name) === "ready";
-        out.set(c.url, { risk: triageRisk((c.labels?.nodes ?? []).map((l: { name: string }) => l.name)), ...changeOfPrs(c.closedByPullRequestsReferences?.nodes ?? []), blockedBy: ready ? await blockers(token, c.url).catch(() => undefined) : undefined });
+        out.set(c.url, { ...labelsView((c.labels?.nodes ?? []).map((l: { name: string }) => l.name)), ...changeOfPrs(c.closedByPullRequestsReferences?.nodes ?? []), blockedBy: ready ? await blockers(token, c.url).catch(() => undefined) : undefined });
       }));
       if (!items.pageInfo.hasNextPage) return out;
       after = items.pageInfo.endCursor;
@@ -120,7 +121,7 @@ export function makeGitHubTracker(fetchFn: typeof fetch = fetch, now: () => numb
           return every(`labels ${repo}`, async () => {
             const per = await Promise.all(STATES.map(async (state) => ((await rest(token, `/repos/${repo}/issues?labels=factory_${state}&state=all&sort=updated&per_page=100`)) as any[])
               .filter((i) => !i.pull_request)
-              .map((i) => ({ target: t.name, ticket: String(i.number), title: i.title, state, url: i.html_url, updatedAt: i.updated_at, risk: triageRisk(i.labels.map((l: { name: string }) => l.name)), boardUrl: `${web()}/${repo}/issues`, closed: i.state === "closed" }))));
+              .map((i) => ({ target: t.name, ticket: String(i.number), title: i.title, state, url: i.html_url, updatedAt: i.updated_at, ...labelsView(i.labels.map((l: { name: string }) => l.name)), boardUrl: `${web()}/${repo}/issues`, closed: i.state === "closed" }))));
             // GitHub's "blocked by" issues (factory/adapters/github-tracker.ts).
             return addBlockers(per.flat(), (r) => blockers(token, r.url));
           });

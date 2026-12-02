@@ -16,7 +16,7 @@ const graphql = (nodes: ReturnType<typeof card>[]) => {
   const done = (c: ReturnType<typeof card>) => c.fieldValueByName?.name === "Factory: Done";
   return Response.json({ data: { repositoryOwner: { projectV2: { url: "https://github.com/users/o/projects/1", active: list(nodes.filter((c) => !done(c))), done: list(nodes.filter(done)), items: list(nodes.filter((c) => !done(c))) } } } });
 };
-const riskLabels = (s: Seed) => (s.risk ? [`factory_risk_${s.risk}`] : []);
+const riskLabels = (s: Seed) => [...(s.risk ? [`factory_risk_${s.risk}`] : []), ...(s.owner ? [`factory_owner_${s.owner}`] : [])];
 
 // A fake GitHub holding `seed` in o/r: as labeled issues, and as cards in board columns ("needs_approval" -> "Factory: Needs approval").
 const fakeGitHub = (seed: Seed[]) =>

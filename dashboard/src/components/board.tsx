@@ -23,6 +23,7 @@ export interface BoardItem extends BoardRow {
   run?: string;
   costUsd?: number;
   stuck: boolean;
+  mine?: boolean; // this dashboard's local factory took it; undefined when no factory took it or there is no local factory
   step?: string; // the live step of an open run
   reached?: string; // the last step any run reached, ended or not
   stepStartedAt?: string; // when the step the factory works on now began; none between steps or while paused
@@ -41,6 +42,17 @@ export interface BoardItem extends BoardRow {
 export function ConflictsBadge({ conflicts }: { conflicts?: boolean }) {
   const t = useT();
   return conflicts ? <Badge variant="warning" title={t("The change has conflicts with the base branch. The factory starts a round to resolve them.")}>{t("Conflicts")}</Badge> : null;
+}
+
+// Which local factory took the work item: this dashboard's own, or another person's. None before a factory took it.
+export function OwnerBadge({ mine, owner }: { mine?: boolean; owner?: string }) {
+  const t = useT();
+  if (mine === undefined) return null;
+  return mine ? (
+    <Badge variant="positive" className="shrink-0" title={t("Your factory took this work item.")}>{t("Mine")}</Badge>
+  ) : (
+    <Badge className="shrink-0" title={t("Factory {id} took this work item. Yours does not start it until a person sets it ready again.", { id: owner ?? "" })}>{t("Other factory")}</Badge>
+  );
 }
 
 // A ready work item that waits for other open work items. The factory starts it once each one is closed.
@@ -168,6 +180,7 @@ function Row({ item: i, now }: { item: BoardItem; now: number }) {
             <GitPullRequest aria-hidden />#{pr}
           </Badge>
         )}
+        <OwnerBadge mine={i.mine} owner={i.owner} />
         <Progress item={i} />
         {when && (
           <time dateTime={i.updatedAt} title={t("Last activity")} className="shrink-0 text-xs text-muted-foreground">
@@ -282,6 +295,7 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
       <Progress item={i} />
       <Clock item={i} now={now} />
       <div className="flex flex-wrap gap-1.5 empty:hidden">
+        <OwnerBadge mine={i.mine} owner={i.owner} />
         {i.state === "waiting" && <Badge variant="warning">{t(STATE.waiting)}</Badge>}
         {i.stuck && <Badge variant="destructive">{t("Stuck")}</Badge>}
         <ConflictsBadge conflicts={i.conflicts} />

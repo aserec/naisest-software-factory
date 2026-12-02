@@ -1,6 +1,6 @@
 // The board of targets whose work items are GitLab issues, read with the server's GITLAB_READ_TOKEN.
 import { NotSetUp } from "../not-set-up";
-import { STATES, addBlockers, triageRisk, type BoardRow, type ChangeView, type Tracker } from "../seams";
+import { STATES, addBlockers, factoryOwner, triageRisk, type BoardRow, type ChangeView, type Tracker } from "../seams";
 import { gitlabUrl } from "./gitlab-url";
 import { timeout } from "./timeout";
 
@@ -41,7 +41,7 @@ export function makeGitLabTracker(fetchFn: typeof fetch = fetch): Tracker {
         STATES.map(async (state): Promise<BoardRow[]> => {
           const path = `/projects/${encodeURIComponent(t.projectPath)}/issues?labels=factory_${state}&order_by=updated_at&per_page=100`;
           const [issues, mrs] = await Promise.all([get(path) as Promise<Issue[]>, changes.get(t.name)!]);
-          return issues.map((i) => ({ target: t.name, ticket: String(i.iid), title: i.title, state, url: i.web_url, updatedAt: i.updated_at, risk: triageRisk(i.labels), boardUrl: `${base}/${t.projectPath}/-/boards`, closed: i.state === "closed", ...changeOfMr(mrs.get(String(i.iid))) }));
+          return issues.map((i) => ({ target: t.name, ticket: String(i.iid), title: i.title, state, url: i.web_url, updatedAt: i.updated_at, risk: triageRisk(i.labels), owner: factoryOwner(i.labels), boardUrl: `${base}/${t.projectPath}/-/boards`, closed: i.state === "closed", ...changeOfMr(mrs.get(String(i.iid))) }));
         }),
       );
       const rows = (await Promise.all(lists)).flat();
