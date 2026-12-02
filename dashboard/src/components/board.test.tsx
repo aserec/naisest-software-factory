@@ -224,7 +224,8 @@ test("an empty waiting group is a plain label: no toggle and no Set all to Ready
   await screen.findByText("Unclear");
   const group = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
   expect(group("Blocked 0").queryAllByRole("button")).toEqual([]);
-  expect(group("Needs info 1").getAllByRole("button").map((b) => b.textContent)).toEqual(["Needs info 1", "Set all to Ready"]);
+  // The third is the card's own Set to Ready, an icon button.
+  expect(group("Needs info 1").getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Needs info 1", "Set all to Ready", "Set to Ready"]);
 });
 
 test("Set all to Ready sends Ready for each run in its group only; the groups the factory cannot set to Ready have no button", async () => {
@@ -238,6 +239,22 @@ test("Set all to Ready sends Ready for each run in its group only; the groups th
   fireEvent.click(blocked.getByRole("button", { name: "Set all to Ready" }));
   fireEvent.click(await screen.findByRole("button", { name: "Set 2 to Ready" }));
   await waitFor(() => expect(f.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => url).sort()).toEqual(["/api/runs/r1/ready", "/api/runs/r2/ready"]));
+});
+
+test("a card the factory can set to Ready has a Set to Ready button by its Open issue button; a Ready card and the others have none", async () => {
+  const f = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method !== "POST" ? json([item({ run: "r1", title: "Stuck on review", state: "blocked" }), item({ ticket: "8", run: "r2", title: "Queued", state: "ready" }), item({ ticket: "9", run: "r3", title: "Busy", state: "running" }), item({ ticket: "10", title: "No run", state: "needs_info" })]) : json({}),
+  );
+  vi.stubGlobal("fetch", f);
+  renderWithQuery(<Board />);
+  const card = (title: string) => within(screen.getByText(title).closest("li")!);
+  await screen.findByText("Stuck on review");
+  expect(["Queued", "Busy", "No run"].map((t) => card(t).queryByRole("button", { name: "Set to Ready" }))).toEqual([null, null, null]);
+  const ready = card("Stuck on review").getByRole("button", { name: "Set to Ready" });
+  expect(ready.nextElementSibling).toBe(card("Stuck on review").getByRole("link", { name: "Open issue" }));
+  fireEvent.click(card("Stuck on review").getByRole("button", { name: "Set to Ready" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Set to Ready" }));
+  await waitFor(() => expect(f.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => url)).toEqual(["/api/runs/r1/ready"]));
 });
 
 test("durations and ages read as people say them", () => {

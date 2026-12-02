@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { DIFF_RISK_MAX, STEPS, stepIndex } from "software-factory/run-events";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
-import { ChevronDown, GitPullRequest, Link2, RefreshCw, Ticket } from "lucide-react";
+import { ChevronDown, GitPullRequest, Link2, Play, RefreshCw, Ticket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
 import { Button } from "@/components/ui/button";
@@ -201,6 +201,7 @@ function Row({ item: i, now }: { item: BoardItem; now: number }) {
         {/* relative z-10 lifts the buttons over the card's stretched title link. The PR shows as soon as it exists, red while something stops its merge. */}
         <span className="relative z-10 flex shrink-0 gap-1">
           {i.changeUrl && <IconLink href={i.changeUrl} label={block && i.state !== "done" ? t("Open PR, it cannot merge: {block}", { block }) : t("Open PR")} icon={<GitPullRequest />} danger={!!block && i.state !== "done"} />}
+          <SetReady item={i} />
           <IconLink href={i.url} label={t("Open issue")} icon={<Ticket />} />
         </span>
       </div>
@@ -317,6 +318,7 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
         {/* relative z-10 lifts the buttons over the card's stretched title link. */}
         <span className="relative z-10 ml-auto flex shrink-0 gap-1">
           {i.changeUrl && <IconLink href={i.changeUrl} label={block ? t("Open PR, it cannot merge: {block}", { block }) : t("Open PR")} icon={<GitPullRequest />} danger={!!block} />}
+          <SetReady item={i} />
           <IconLink href={i.url} label={t("Open issue")} icon={<Ticket />} />
         </span>
       </div>
@@ -376,6 +378,34 @@ function SetAllReady({ state, items }: { state: FactoryState; items: BoardItem[]
         </p>
       )}
     </>
+  );
+}
+
+// Sends Set to Ready for one card. Shown only where the factory accepts it: a card with a run on this factory, in a READY_FROM state.
+function SetReady({ item: i }: { item: BoardItem }) {
+  const t = useT();
+  const client = useQueryClient();
+  const send = useMutation({
+    mutationFn: async () => {
+      const r = await api(`/api/runs/${encodeURIComponent(i.run!)}/ready`, { method: "POST" });
+      if (!r.ok) throw new Error(t("Could not set #{ticket} to Ready. Open the run to see why.", { ticket: i.ticket }));
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ["board"] }),
+  });
+  if (!i.run || !READY_FROM.includes(i.state)) return null;
+  const label = send.error ? send.error.message : t("Set to Ready");
+  return (
+    <Confirm
+      trigger={
+        <Button variant={send.error ? "destructive" : "outline"} size="icon-xs" aria-label={t("Set to Ready")} title={label} disabled={send.isPending}>
+          <Play />
+        </Button>
+      }
+      title={t("Set the work item to Ready?")}
+      description={t("The factory sets the work item to Ready in your name. A blocked run continues where it stopped.")}
+      action={t("Set to Ready")}
+      onConfirm={() => send.mutate()}
+    />
   );
 }
 
