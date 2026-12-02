@@ -60,6 +60,36 @@ test("a step without a CI job shows the log its step_end event sent, and asks no
   expect(fetchFn).not.toHaveBeenCalled();
 });
 
+test("a running step without a CI job shows the output its log events sent so far", async () => {
+  const fetchFn = vi.fn();
+  vi.stubGlobal("fetch", fetchFn);
+  const local = ev("step_start", "00", { step: "triage", data: {} });
+  const logs = [ev("log", "01", { step: "triage", data: { log: "installed 12 packages\n" } }), ev("log", "02", { step: "triage", data: { log: "ran 3 tests\n" } })];
+  renderWithPrefs(<StepDetail start={local} events={logs} />);
+  expect((await screen.findByText(/installed 12 packages/)).textContent).toBe("installed 12 packages\nran 3 tests\n");
+  expect(fetchFn).not.toHaveBeenCalled();
+});
+
+test("asks GitLab for the job log again every few seconds while the step runs, and not after it ends", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const fetchFn = vi.fn(async () => new Response("log line"));
+    vi.stubGlobal("fetch", fetchFn);
+    const { rerender } = renderWithPrefs(<StepDetail start={start} events={[]} />);
+    await screen.findByText("log line");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    const end = ev("step_end", "03", { step: "precommit-gate", job: "42", data: { outcome: "next" } });
+    rerender(<StepDetail start={start} end={end} events={[]} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchFn).toHaveBeenCalledTimes(3); // the end of the log, once
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("groups findings by round, splits the file from the text, and links the file into the change's diff", async () => {
   vi.stubGlobal("fetch", vi.fn());
   const found = [

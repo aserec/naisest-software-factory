@@ -437,6 +437,31 @@ test("runStep sends the step's output with step_end when no CI job holds a log",
   await runStep("triage", async () => (process.stdout.write("in the CI log\n"), NEXT), { dir, make: () => w.ctx });
   expect(readFileSync(join(dirname(w.ctx.dir), "events.jsonl"), "utf8")).not.toContain("in the CI log");
 });
+test("runStep sends the new output every few seconds while a step with no CI job runs", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const dir = tmp();
+    const w = fakeWorld();
+    w.ci.vars = { ...w.ci.vars, ticket: "8", job: undefined };
+    saveRecord({ ...newRecord(), runId: "r1" }, dir);
+    const logs = () => dash(w).events.filter((e) => e.type === "log").map((e) => e.data.log);
+    let during: string[] = [];
+    await runStep("triage", async () => {
+      process.stdout.write("installed 12 packages\n");
+      vi.advanceTimersByTime(5000);
+      process.stdout.write("ran 3 tests\n");
+      vi.advanceTimersByTime(5000);
+      vi.advanceTimersByTime(5000); // nothing new: nothing sent
+      during = logs();
+      return NEXT;
+    }, { dir, make: () => w.ctx });
+    expect(during).toEqual(["installed 12 packages\n", "ran 3 tests\n"]);
+    vi.advanceTimersByTime(5000);
+    expect(logs()).toEqual(during); // the copy stopped with the step
+  } finally {
+    vi.useRealTimers();
+  }
+});
 test("runStep blocks the work item on an unexpected error and still fails the job", async () => {
   const dir = tmp();
   const w = fakeWorld();

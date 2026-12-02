@@ -2,7 +2,7 @@
 
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { eventsOfType, type EventData, type EventOf, type RunEvent } from "software-factory/run-events";
+import { eventsOfType, MAX_FIELD, type EventData, type EventOf, type RunEvent } from "software-factory/run-events";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { capitalize, clock, duration, httpUrl, usd } from "@/lib/utils";
@@ -13,19 +13,26 @@ import { pre, ToolCalls } from "./tool-calls";
 import { useT } from "./use-preferences";
 
 
-// A step that ran without CI (local-run.sh, the worker) sends its output with its step_end event instead.
-function JobLog({ job, end, log }: { job?: string; end?: EventOf<"step_end">; log: UseQueryResult<string> }) {
+// A step that runs without CI (local-run.sh, the worker) sends its output as log events while it runs,
+// and the end of it with its step_end event.
+function JobLog({ job, end, log, events }: { job?: string; end?: EventOf<"step_end">; log: UseQueryResult<string>; events: RunEvent[] }) {
   const t = useT();
   let { data } = log;
   const note = (text: string) => <p className="text-muted-foreground">{t(text)}</p>;
   if (!job) {
-    if (!end) return note("The log shows when the step ends.");
+    if (!end) {
+      const sent = eventsOfType(events, "log").map((e) => e.data.log).join("").slice(-MAX_FIELD);
+      return sent ? <pre className={pre}>{sent}</pre> : note("The step has sent no output yet.");
+    }
     if (typeof end.data.log !== "string") return note("This step has no CI job and sent no log.");
     data = end.data.log;
   } else if (log.error) return <LoadError what="the job log" query={log} />;
   else if (log.isLoading) return note("Loading the job log…");
   return <pre className={pre}>{data}</pre>;
 }
+
+// How often a running step's CI job log is asked again.
+const LOG_EVERY_MS = 5000;
 
 const Section = ({ title, children }: { title: React.ReactNode; children: React.ReactNode }) => (
   <section>
@@ -112,9 +119,11 @@ export function StepDetail({ start, end, tools = [], events, fileLink }: { start
   const { rows: byModel, total, unpriced } = usageByModel(usage);
   const prompt = start.data.prompt ?? eventsOfType(events, "prompt")[0]?.data.prompt;
   const t = useT();
+  // While the step runs the job log grows, so it is asked again every few seconds; once more when the step ends, for its end.
   const log = useQuery({
-    queryKey: ["log", start.job],
+    queryKey: ["log", start.job, !!end],
     enabled: !!start.job,
+    refetchInterval: end ? false : LOG_EVERY_MS,
     queryFn: async () => {
       const r = await api(`/api/jobs/${encodeURIComponent(start.job!)}/log`);
       if (!r.ok) throw new Error(`The job log answered ${r.status}`);
@@ -313,12 +322,12 @@ export function StepDetail({ start, end, tools = [], events, fileLink }: { start
         <details>
           <summary className="cursor-pointer text-muted-foreground">{t(start.job ? "Job log" : "Log")}</summary>
           <div className="mt-3">
-            <JobLog job={start.job} end={end} log={log} />
+            <JobLog job={start.job} end={end} log={log} events={events} />
           </div>
         </details>
       ) : (
         <Section title={t(start.job ? "Job log" : "Log")}>
-          <JobLog job={start.job} end={end} log={log} />
+          <JobLog job={start.job} end={end} log={log} events={events} />
         </Section>
       )}
     </div>

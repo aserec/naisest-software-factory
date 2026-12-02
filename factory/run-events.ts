@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { ModelPicks } from "./model-picks";
 
-export const EVENT_TYPES = ["run_start", "run_end", "step_start", "step_end", "tool_call", "jev_answer", "review_finding", "gate_check", "rule_check", "triage_outcome", "decision", "change_state", "label_change", "usage", "stop", "resume", "restart", "ready", "switch_change", "settings_change", "error", "prompt"] as const;
+export const EVENT_TYPES = ["run_start", "run_end", "step_start", "step_end", "log", "tool_call", "jev_answer", "review_finding", "gate_check", "rule_check", "triage_outcome", "decision", "change_state", "label_change", "usage", "stop", "resume", "restart", "ready", "switch_change", "settings_change", "error", "prompt"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 // The state of a work item, in factory words. factory/seams.ts re-exports it.
@@ -56,6 +56,8 @@ export const EVENT_DATA = {
   step_start: z.object({ prompt: z.string().optional() }).passthrough(),
   // log: the end of the step's output, sent only when no CI job holds it (local-run.sh, the worker).
   step_end: z.object({ outcome: z.enum(["next", "stop", "stopped", "waiting", "error"]), log: field.optional() }),
+  // The step's new output since the last log event, sent every few seconds while the step runs, only when no CI job holds it.
+  log: z.object({ log: field }),
   tool_call: z.object({ name: z.string(), input: field, result: field, ms: z.number(), ok: z.boolean() }),
   jev_answer: z.object({ question: z.string(), answer: z.string(), confidence: z.string() }),
   // text starts with "file: " when the finding names a file. title and file: older events have neither.

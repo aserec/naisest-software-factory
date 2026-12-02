@@ -243,19 +243,32 @@ async function loadRunRecord(ctx: StepContext, dir: string): Promise<RunRecord> 
   throw new Error(`Could not load the run record of build pipeline ${buildRun}: ${String(last)}`);
 }
 
+// How often a step with no CI job sends its new output as a log event.
+const LOG_EVERY_MS = 5000;
+
 // Copies what the step writes to stdout and stderr, as a CI job log would hold it. Output of a child process
-// that writes to the terminal itself is not in it. Calling the returned function stops the copy and gives the end of it.
-function copyOutput(): () => string {
+// that writes to the terminal itself is not in it. Every LOG_EVERY_MS the new output goes to the dashboard as a log event.
+// Calling the returned function stops the copy and gives the end of it.
+function copyOutput(ctx: StepContext): () => string {
   let out = "";
+  let fresh = "";
   const undo = [process.stdout, process.stderr].map((s) => {
     const write = s.write;
     s.write = ((chunk: unknown, ...rest: unknown[]) => {
       out = (out + String(chunk)).slice(-MAX_FIELD);
+      fresh = (fresh + String(chunk)).slice(-MAX_FIELD);
       return (write as (...a: unknown[]) => boolean).call(s, chunk, ...rest);
     }) as typeof s.write;
     return () => (s.write = write);
   });
-  return () => (undo.forEach((u) => u()), out);
+  const timer = setInterval(() => {
+    if (!fresh) return;
+    const log = fresh;
+    fresh = "";
+    emit(ctx, "log", { log });
+  }, LOG_EVERY_MS);
+  timer.unref?.();
+  return () => (clearInterval(timer), undo.forEach((u) => u()), out);
 }
 
 const TRANSIENT = /status 5\d\d|fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN/;
@@ -339,8 +352,8 @@ export async function runStep(
   }
   const ctx = await (opts.make ?? makeContext)(opts.env ?? process.env);
   watch(ctx);
-  // Without a CI job there is no job log to read, so the step's output goes with its step_end event.
-  const output = ctx.ci.vars.job ? undefined : copyOutput();
+  // Without a CI job there is no job log to read, so the step sends its output as log events while it runs, and its end with step_end.
+  const output = ctx.ci.vars.job ? undefined : copyOutput(ctx);
   const log = () => (output ? { log: output() } : {});
   ctx.job = ctx.step = name;
   ctx.stepEvent = undefined;

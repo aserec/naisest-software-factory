@@ -170,7 +170,7 @@ The poller also carries out the dashboard's resume and restart requests (see bel
 The dashboard at `https://factory.<domain>` shows what the factory does, live. Each step sends it events: steps, tool calls, Jev answers, review findings, checks, label changes, usage and cost. `docs/setup.md` section 10 sets it up.
 
 - **Board.** The work items of each target, by state label.
-- **Run.** One run: its steps, tool calls, findings, checks and cost, updated every second, and the GitLab job logs.
+- **Run.** One run: its steps, tool calls, findings, checks and cost, updated every second, and each step's log, which grows while the step runs: the GitLab job log, or without CI the output the step sends every 5 seconds.
 - **Runner.** Disk and memory of each runner VM, and its logs of the last 15 minutes (`docker`, `gitlab-runner`, `system`), read from Grafana. Alloy on each VM ships them (`deploy/alloy/runner.alloy`).
 - **Switches.** Turn parts of the factory off.
 - **Insights.** Runs, cost, time per step, spend against each target's weekly budget, review rounds and risk, for a range of days. A click on a chart opens its runs.
