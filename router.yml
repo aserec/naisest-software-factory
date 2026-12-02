@@ -1,11 +1,11 @@
-# Claude Code on the team plan writes and reviews: Opus 5.5 implements at medium effort and reviews at xhigh effort.
+# Claude Code on the team plan writes and reviews: Sonnet 5.5 implements, Opus 5.5 reviews.
 low:
-  author: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: medium }
-  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: xhigh }
+  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: high }
+  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: medium }
   mayAutoMerge: true
 high:
-  author: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: medium }
-  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: xhigh }
+  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: xhigh }
+  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: high }
   mayAutoMerge: false
-writer: { harness: pi, provider: tensorx, model: deepseek/deepseek-v4.1-flash-1017 }
+writer: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: high }
 effortBump: 8
