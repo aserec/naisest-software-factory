@@ -199,4 +199,5 @@ export interface ControlState {
   stop: boolean;
   requests: ControlRequest[];
   settings?: TargetSettings; // an older dashboard sends none: the defaults apply
+  limits?: UsageLimits; // the plan's usage windows from the newest usage event that has them; none before the first
 }

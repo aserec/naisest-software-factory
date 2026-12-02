@@ -97,6 +97,13 @@ describe("GET /api/factory/control", () => {
     expect(polling("2026-11-12T07:00:01Z")).toBe(false);
   });
 
+  it("sends the plan's usage windows from the newest usage event that has them, so the poller can hold new runs", async () => {
+    const limits = { fiveHour: { used: 1.01, resetsAt: "2026-12-02T16:40:00.000Z" }, sevenDay: { used: 0.47, resetsAt: "2026-12-06T08:00:00.000Z" } };
+    const usage = { role: "author", model: "m", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: 1 };
+    expect((await send([ev("usage", { ...usage, limits }), ev("usage", usage)])).status).toBe(200);
+    expect((await state("r1")).limits).toEqual(limits);
+  });
+
   it("sets stop for the run with a pending stop only", async () => {
     getDb().addEvents([ev("run_start", {}, "ra"), ev("label_change", { to: "running" }, "ra")]);
     ask("stop", "ra");

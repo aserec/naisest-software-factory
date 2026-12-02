@@ -23,5 +23,5 @@ export async function GET(req: Request) {
   const runAfter = (r: ControlRequest) => db.runs({ target, ticket: r.ticket }).some((s) => s.startedAt > r.doneAt!);
   const requests = all.filter((r) => !r.doneAt || (r.kind === "restart" && Date.parse(r.doneAt) > since) || (r.kind === "ready" && r.outcome === "done" && !runAfter(r)));
   const { thresholds, factoryFile, language, models } = db.settings(target);
-  return Response.json({ switches: db.switches(target), stop, requests, settings: { thresholds, ...(factoryFile ? { factoryFile } : {}), ...(language ? { language } : {}), ...(models ? { models } : {}) } } satisfies ControlState);
+  return Response.json({ switches: db.switches(target), stop, requests, settings: { thresholds, ...(factoryFile ? { factoryFile } : {}), ...(language ? { language } : {}), ...(models ? { models } : {}) }, limits: db.latestLimits()?.limits } satisfies ControlState);
 }

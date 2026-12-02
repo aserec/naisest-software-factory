@@ -78,6 +78,15 @@ test("a ticket whose start fails is skipped and the next ticket still starts", a
 });
 
 // Task B4: new runs only while new_runs is on. An unreachable dashboard counts as off for new runs.
+test("poller starts nothing while the 5-hour usage window is used up, and starts again once it resets", async () => {
+  const window = (used: number, resetsInMs: number) => ({ used, resetsAt: new Date(Date.now() + resetsInMs).toISOString() });
+  const spent = fakeCtx({ ready: [3], running: 0 });
+  spent.dashboard = fakeDashboard({ limits: { fiveHour: window(1.01, 60_000), sevenDay: window(0.4, 86_400_000) } });
+  expect(await pollReady(spent)).toEqual([]);
+  const reset = fakeCtx({ ready: [3], running: 0 });
+  reset.dashboard = fakeDashboard({ limits: { fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) } });
+  expect(await pollReady(reset)).toEqual(["3"]);
+});
 test("poller starts nothing while new_runs is off or the dashboard is down", async () => {
   const off = fakeCtx({ ready: [3], running: 0 });
   off.dashboard = fakeDashboard({ switches: on({ new_runs: false }) });

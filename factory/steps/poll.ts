@@ -14,7 +14,15 @@ const startable = async (ctx: StepContext) => (await ctx.tracker.list("ready")).
 
 // `skip`: tickets this poll started already (handleRequests).
 export async function pollReady(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
-  if (!(await controls(ctx)).switchOn("new_runs")) return [];
+  const c = await controls(ctx);
+  if (!c.switchOn("new_runs")) return [];
+  // The agents share one plan token: a run started with its 5-hour window used up only waits for the reset.
+  const five = c.limits?.fiveHour;
+  if (five && five.used >= 1 && Date.parse(five.resetsAt) > Date.now()) {
+    const waiting = (await startable(ctx)).length;
+    if (waiting) console.error(`${waiting} ready ticket(s) wait: the 5-hour usage limit is used up until ${five.resetsAt}`);
+    return [];
+  }
   const active = await activeRuns(ctx);
   const limit = maxRuns(ctx);
   const free = limit - active;
