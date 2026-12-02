@@ -6,12 +6,14 @@ import type { TicketRef } from "../seams";
 import { isMain, switchOn, type StepContext } from "./context";
 import { activeRuns, applyOutcome, block, maxRuns } from "./run";
 
-export async function resumeWaiting(ctx: StepContext): Promise<TicketRef[]> {
+// `skip`: tickets whose run is alive or that this poll started already.
+export async function resumeWaiting(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
   if (!(await switchOn(ctx, "retry"))) return [];
   // A waiting run already holds its slot, so resuming it adds no run. Only more than 2 other runs stop it.
   if ((await activeRuns(ctx)) - 1 >= maxRuns(ctx)) return [];
   const started: TicketRef[] = [];
   for (const { ref } of await ctx.tracker.list("waiting")) {
+    if (skip.includes(ref)) continue;
     const note = await conversation(ctx).newest(ref, "waiting");
     if (note?.kind === "networkWait") continue; // its job tries the step again itself
     const run = note?.run;

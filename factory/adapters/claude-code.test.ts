@@ -75,6 +75,14 @@ test("usage-limit text alone is a limit hit", () => {
   const lines = load("stream-limit.jsonl").split("\n").filter(Boolean);
   expect(parseStream([lines[0], lines[2]].join("\n"))).toMatchObject({ isError: true, limitHit: true });
 });
+// The Claude Code CLI's own words when the plan's window is used up (seen 2026-12-02, it blocked 7 tickets).
+test("the plan's hit-your-limit text is a limit hit", () => {
+  const lines = load("stream-limit.jsonl").split("\n").filter(Boolean);
+  for (const text of ["You've hit your 5-hour limit · resets 5:40pm (Europe/Madrid)", "You've hit your weekly limit · resets Dec 6, 9am"]) {
+    const r = JSON.parse(lines[2]); r.result = text;
+    expect(parseStream([lines[0], JSON.stringify(r)].join("\n"))).toMatchObject({ isError: true, limitHit: true });
+  }
+});
 test("usage-limit text in a successful result is not a limit hit", () => {
   const r = JSON.parse(load("stream-ok.jsonl").split("\n")[2]); r.result = "The usage limit docs say...";
   expect(parseStream(JSON.stringify(r))).toMatchObject({ isError: false, limitHit: false });

@@ -296,6 +296,33 @@ test("the --list poll sets a requested ticket ready and lists it to run", async 
     vi.unstubAllEnvs();
   }
 });
+// local-factory.sh has no hourly retry: its poll resumes a run paused at the usage limit once the plan's windows reset.
+test("the --list poll resumes a waiting run once the usage limit resets, not while it is used up or the run is alive", async () => {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const argv = process.argv;
+  const window = (used: number, resetsInMs: number) => ({ used, resetsAt: new Date(Date.now() + resetsInMs).toISOString() });
+  const poll = async (limits: { fiveHour: ReturnType<typeof window>; sevenDay: ReturnType<typeof window> }, alive = "") => {
+    const ctx = fakeCtx({ waiting: [{ iid: 9, sessionId: "s9" }], running: 0 });
+    ctx.dashboard = fakeDashboard({ limits });
+    process.argv = [...argv, "--list", ...(alive ? [`--alive=${alive}`] : [])];
+    log.mockClear();
+    await main(ctx);
+    return log.mock.calls.map((c) => c[0]);
+  };
+  try {
+    expect(await poll({ fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) })).toEqual(["9:109"]);
+    expect(await poll({ fiveHour: window(1.01, 60_000), sevenDay: window(0.4, 86_400_000) })).toEqual([""]);
+    expect(await poll({ fiveHour: window(0.2, 60_000), sevenDay: window(1, 86_400_000) })).toEqual([""]);
+    expect(await poll({ fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) }, "9")).toEqual([""]);
+  } finally {
+    process.argv = argv;
+    log.mockRestore();
+    err.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
 // Only local-factory.sh polls between its runs. In CI a running ticket's pipeline may still run, so the CI poll leaves it.
 test("the --list poll lists a dead run's ticket once to run again; the CI poll leaves running tickets alone", async () => {
   vi.stubEnv("FACTORY_SCHEDULE", "poll");

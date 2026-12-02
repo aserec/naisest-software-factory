@@ -167,8 +167,8 @@ export function parseStream(jsonl: string, exitCode: number | null = 0): ClaudeR
   const text = String(result.result ?? (result.subtype && result.subtype !== "success" ? `The run ended with ${result.subtype} after ${result.num_turns ?? "?"} turns.` : ""));
   const resultError = Boolean(result.is_error);
   // A limit counts only on an error result: a retry the CLI recovered from, or a normal answer that says
-  // "usage limit", is not a hit.
-  const limitHit = resultError && (retryLimit || /usage limit/i.test(text));
+  // "usage limit", is not a hit. A plan's used-up window reads "You've hit your 5-hour limit" or "weekly limit".
+  const limitHit = resultError && (retryLimit || /usage limit|hit your [\w -]*limit/i.test(text));
   return {
     sessionId: String(result.session_id ?? ""),
     isError: resultError || limitHit || result.subtype !== "success" || exitCode !== 0,

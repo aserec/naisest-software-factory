@@ -9,8 +9,12 @@ import { pollRequests, replyOnChanges } from "./requests";
 import { ACTIVE_STATES, activeRuns, maxRuns, mayStart, readyActor } from "./run";
 import { endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns, resumeRelayed, resumeSwitchedOff } from "./poller";
 import type { CiRunner } from "../seams";
+import { resumeWaiting } from "./resume-waiting";
 
 const startable = async (ctx: StepContext) => (await ctx.tracker.list("ready")).filter((t) => !t.epic); // decideStart refuses an epic too
+// A plan window (5-hour or 7-day) is used up and has not reset yet.
+const limitSpent = (c: Awaited<ReturnType<typeof controls>>) =>
+  [c.limits?.fiveHour, c.limits?.sevenDay].some((w) => w && w.used >= 1 && Date.parse(w.resetsAt) > Date.now());
 
 // `skip`: tickets this poll started already (handleRequests).
 export async function pollReady(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
@@ -106,6 +110,13 @@ async function tick(ctx: StepContext, idle = false, alive: TicketRef[] = []) {
       console.log(`Replied to requests on changes of tickets: ${(await replyOnChanges(ctx, answered)).join(", ") || "none"}`);
     } catch (e) {
       console.log(`Replies on changes failed: ${errText(e)}`);
+    }
+    // local-factory.sh runs no hourly retry: its poll resumes runs paused at the usage limit, once no plan window is used up.
+    // Before pollReady, so a paused run gets its slot back before a new run takes it.
+    if (idle) {
+      const resumed = limitSpent(await controls(ctx)) ? [] : await resumeWaiting(ctx, handled);
+      handled.push(...resumed);
+      console.log(`Resumed runs that waited for the usage limit: ${resumed.join(", ") || "none"}`);
     }
     console.log(`Started build runs for tickets: ${(await pollReady(ctx, handled)).join(", ") || "none"}`);
     const switched = await resumeSwitchedOff(ctx, handled);
