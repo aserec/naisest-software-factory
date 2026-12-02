@@ -18,8 +18,8 @@ test("renders a section per label, empty ones with 0, and a Stuck badge", async 
   vi.stubGlobal("fetch", vi.fn(async () => json([item({ run: "r1", costUsd: 1.5, stuck: true }), item({ ticket: "8", title: "Add docs", state: "done" })])));
   renderWithQuery(<Board />);
   expect(await screen.findByText("Fix login")).toBeTruthy();
-  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Waiting on you", "With the factory"]);
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Needs approval 0", "Needs info 0", "Stopped 0", "Blocked 0", "Running 1", "Waiting 0", "Ready 0"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Ready 0", "In progress 1", "Waiting on you 0"]);
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Needs approval 0", "Needs info 0", "Blocked 0", "Stopped 0"]);
   expect(screen.queryByText(/are empty/)).toBeNull();
   expect(screen.getAllByText("Stuck")).toHaveLength(1);
   expect(screen.getByText("$1.50")).toBeTruthy();
@@ -189,10 +189,55 @@ test("a failed board load says so in plain words, keeps the last board with its 
   expect(fetchMock.mock.calls.length).toBe(calls + 1);
 });
 
-test("every state keeps its section, an empty one with 0", async () => {
+test("every column and every waiting group keeps its section, an empty one with 0", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([])));
   renderWithQuery(<Board />);
-  for (const name of ["Needs approval", "Waiting", "Ready"]) expect((await screen.findByRole("heading", { name: `${name} 0` })).tagName).toBe("H3");
+  for (const name of ["Ready", "In progress", "Waiting on you"]) expect((await screen.findByRole("heading", { name: `${name} 0` })).tagName).toBe("H2");
+  for (const name of ["Needs approval", "Needs info", "Blocked", "Stopped"]) expect(screen.getByRole("heading", { name: `${name} 0` }).tagName).toBe("H3");
+});
+
+test("In progress holds running and waiting cards, and only the waiting one says Waiting; each person state has its own group", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({}), item({ ticket: "8", title: "Paused on limit", state: "waiting" }), item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
+  renderWithQuery(<Board />);
+  await screen.findByText("Paused on limit");
+  const section = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
+  expect(section("In progress 2").getByText("Fix login")).toBeTruthy();
+  expect(section("In progress 2").getAllByText("Waiting").map((b) => b.closest("li")!.textContent)).toEqual([expect.stringContaining("Paused on limit")]);
+  expect(section("Needs info 1").getByText("Unclear")).toBeTruthy();
+});
+
+test("clicking a waiting group's name hides its cards and keeps its count; a second click shows them again", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
+  renderWithQuery(<Board />);
+  await screen.findByText("Unclear");
+  const toggle = screen.getByRole("button", { name: "Needs info 1" });
+  fireEvent.click(toggle);
+  expect([toggle.getAttribute("aria-expanded"), screen.queryByText("Unclear")]).toEqual(["false", null]);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Unclear")).toBeTruthy();
+});
+
+test("an empty waiting group is a plain label: no toggle and no Set all to Ready", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "9", run: "r9", title: "Unclear", state: "needs_info" })])));
+  renderWithQuery(<Board />);
+  await screen.findByText("Unclear");
+  const group = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
+  expect(group("Blocked 0").queryAllByRole("button")).toEqual([]);
+  expect(group("Needs info 1").getAllByRole("button").map((b) => b.textContent)).toEqual(["Needs info 1", "Set all to Ready"]);
+});
+
+test("Set all to Ready sends Ready for each run in its group only; the groups the factory cannot set to Ready have no button", async () => {
+  const f = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method !== "POST" ? json([item({ run: "r1", state: "blocked" }), item({ ticket: "8", run: "r2", state: "blocked" }), item({ ticket: "9", state: "blocked" }), item({ ticket: "10", run: "r3", state: "needs_info" }), item({ ticket: "11", run: "r4", state: "stopped" })]) : json({}),
+  );
+  vi.stubGlobal("fetch", f);
+  renderWithQuery(<Board />);
+  const blocked = within((await screen.findByRole("heading", { name: "Blocked 3" })).closest("section")!);
+  for (const name of ["Needs approval 0", "Stopped 1"]) expect(within(screen.getByRole("heading", { name }).closest("section")!).queryByRole("button", { name: /Set all to Ready/ })).toBeNull();
+  fireEvent.click(blocked.getByRole("button", { name: "Set all to Ready" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Set 2 to Ready" }));
+  await waitFor(() => expect(f.mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => url).sort()).toEqual(["/api/runs/r1/ready", "/api/runs/r2/ready"]));
 });
 
 test("durations and ages read as people say them", () => {

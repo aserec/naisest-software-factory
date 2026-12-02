@@ -1,14 +1,15 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { DIFF_RISK_MAX, STEPS, stepIndex } from "software-factory/run-events";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
-import { GitPullRequest, Link2, RefreshCw, Ticket } from "lucide-react";
+import { ChevronDown, GitPullRequest, Link2, RefreshCw, Ticket } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { STATE } from "@/lib/state";
+import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
 import { Button } from "@/components/ui/button";
+import { Confirm } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
@@ -71,11 +72,12 @@ export function RiskPills({ risk, mergeRisk, mergeRiskMax: max = DIFF_RISK_MAX }
   );
 }
 
-// Ongoing tab. Left: the states that wait for a person. Right: the ones the factory is working through.
-export const WAITING: FactoryState[] = ["needs_approval", "needs_info", "stopped", "blocked"];
-const SIDES: [string, FactoryState[]][] = [
+// Ongoing tab: one kanban in flow order. The last column holds every state that waits for a person, one group per state.
+export const WAITING: FactoryState[] = ["needs_approval", "needs_info", "blocked", "stopped"];
+const COLUMNS: [string, FactoryState[]][] = [
+  ["Ready", ["ready"]],
+  ["In progress", ["running", "waiting"]],
   ["Waiting on you", WAITING],
-  ["With the factory", ["running", "waiting", "ready"]],
 ];
 // Finished tab: done, and work items a person closed in the tracker before they were done.
 const finished = (i: BoardItem) => i.state === "done" || !!i.closed;
@@ -87,7 +89,7 @@ const inProblems = (i: BoardItem, now: number) =>
   finished(i) ? !problem(i) && !!i.resolvedCount && now - Date.parse(i.stateSince ?? i.updatedAt) < RESOLVED_DAY : problem(i) || !!i.resolvedCount;
 const TABS = ["ongoing", "problems", "finished"] as const;
 
-// What waits for a person: the left side, plus stuck runs on the right. A finished work item waits for no one.
+// What waits for a person: the Waiting on you column, plus stuck runs in the others. A finished work item waits for no one.
 export const needsYou = (items: BoardItem[]) => items.filter((i) => !finished(i) && (WAITING.includes(i.state) || i.stuck));
 export const waitingCount = (items: BoardItem[]) => needsYou(items).length;
 // The live counts the Board overview puts on each target's card: the Ongoing and Problems tabs and what waits for a person.
@@ -243,6 +245,184 @@ function Column({ name, items, now, newest }: { name: string; items: BoardItem[]
   );
 }
 
+// The Ongoing tab's card: a narrow column, so the badges, the progress and the links stack.
+function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
+  const t = useT();
+  const when = ago(i.updatedAt);
+  const block = i.conflicts ? t("it has conflicts with the base branch") : i.mergeBlock;
+  const pr = i.changeUrl && /\/(\d+)\/?$/.exec(i.changeUrl)?.[1];
+  return (
+    <motion.li layout="position" layoutId={workItemKey(i)} transition={{ layout: { duration: 0.4 } }} className={cn("relative flex flex-col gap-2 rounded-lg border bg-card p-3 shadow-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", i.run && "hover:border-foreground/20 hover:bg-active/40")}>
+      <div className="flex items-center gap-1.5">
+        <Badge className="shrink-0 font-mono" title={t("Issue")}>
+          <Ticket aria-hidden />#{i.ticket}
+        </Badge>
+        {pr && (
+          <Badge className="shrink-0 font-mono" title={t("PR")}>
+            <GitPullRequest aria-hidden />#{pr}
+          </Badge>
+        )}
+        {when && (
+          <time dateTime={i.updatedAt} title={t("Last activity")} className="shrink-0 text-xs text-muted-foreground">
+            {when}
+          </time>
+        )}
+        <span className="ml-auto text-xs text-muted-foreground">{i.costUsd !== undefined && usd(i.costUsd)}</span>
+      </div>
+      <div className="line-clamp-2" title={i.title}>
+        {i.run ? (
+          <Link href={`/runs/${encodeURIComponent(i.run)}`} className={link}>
+            {i.title}
+          </Link>
+        ) : (
+          // No run on this factory: the card opens nothing; its Open issue button opens the tracker.
+          <span className="font-medium">{i.title}</span>
+        )}
+      </div>
+      <Progress item={i} />
+      <Clock item={i} now={now} />
+      <div className="flex flex-wrap gap-1.5 empty:hidden">
+        {i.state === "waiting" && <Badge variant="warning">{t(STATE.waiting)}</Badge>}
+        {i.stuck && <Badge variant="destructive">{t("Stuck")}</Badge>}
+        <ConflictsBadge conflicts={i.conflicts} />
+        {i.state === "ready" && <BlockedByBadge blockedBy={i.blockedBy} />}
+        <RiskPills risk={i.risk} mergeRisk={i.mergeRisk} mergeRiskMax={i.mergeRiskMax} />
+      </div>
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="truncate">
+          <span className="font-mono">{i.target}</span>
+          {i.step && ` · ${words(i.step)}`}
+          {i.round !== undefined && ` · ${t("round {n}", { n: i.round })}`}
+          {i.stateSince && (
+            <>
+              {" · "}
+              <time dateTime={i.stateSince}>{t("{state} since {time}", { state: t(STATE[i.state]), time: at(i.stateSince) })}</time>
+            </>
+          )}
+        </span>
+        {/* relative z-10 lifts the buttons over the card's stretched title link. */}
+        <span className="relative z-10 ml-auto flex shrink-0 gap-1">
+          {i.changeUrl && <IconLink href={i.changeUrl} label={block ? t("Open PR, it cannot merge: {block}", { block }) : t("Open PR")} icon={<GitPullRequest />} danger={!!block} />}
+          <IconLink href={i.url} label={t("Open issue")} icon={<Ticket />} />
+        </span>
+      </div>
+    </motion.li>
+  );
+}
+
+function Cards({ items, now }: { items: BoardItem[]; now: number }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {items.map((i) => (
+        <KanbanCard key={workItemKey(i)} item={i} now={now} />
+      ))}
+    </ul>
+  );
+}
+
+// A waiting group's box takes its state's pill colour: amber when it waits for a person, red when blocked.
+const GROUP_TONE: Partial<Record<(typeof STATE_TONE)[FactoryState], string>> = {
+  warning: "border-pill-warning-ink/25 bg-pill-warning",
+  destructive: "border-pill-negative-ink/25 bg-pill-negative",
+};
+
+// The factory sets a work item to Ready only from these states (server/run-view.ts), so only their groups get Set all to Ready.
+const READY_FROM: FactoryState[] = ["blocked", "needs_info"];
+
+// Sends Set to Ready for each card in a group. A card with no run on this factory has nothing to send it to, so it is skipped.
+function SetAllReady({ state, items }: { state: FactoryState; items: BoardItem[] }) {
+  const t = useT();
+  const client = useQueryClient();
+  const runs = items.flatMap((i) => (i.run ? [i.run] : []));
+  const send = useMutation({
+    mutationFn: async () => {
+      const answers = await Promise.all(runs.map((run) => api(`/api/runs/${encodeURIComponent(run)}/ready`, { method: "POST" }).catch(() => undefined)));
+      const failed = answers.filter((r) => !r?.ok).length;
+      if (failed) throw new Error(t("{failed} of {total} could not be set to Ready. Open each run to see why.", { failed, total: runs.length }));
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ["board"] }),
+  });
+  const skipped = items.length - runs.length;
+  return (
+    <>
+      <Confirm
+        trigger={
+          <Button variant="ghost" size="xs" className="shrink-0" disabled={!runs.length || send.isPending}>
+            {t("Set all to Ready")}
+          </Button>
+        }
+        title={t("Set every work item in {group} to Ready?", { group: t(STATE[state]) })}
+        description={[t("The factory sets each work item to Ready in your name. A blocked run continues where it stopped."), skipped ? t("{n} with no run on this factory are skipped.", { n: skipped }) : ""].filter(Boolean).join(" ")}
+        action={t("Set {n} to Ready", { n: runs.length })}
+        onConfirm={() => send.mutate()}
+      />
+      {send.error && (
+        <p role="alert" className="basis-full px-1 text-xs text-destructive">
+          {send.error.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+// Every column and every group keeps its place, an empty one with its 0, so nothing moves.
+function Kanban({ items, now }: { items: BoardItem[]; now: number }) {
+  const t = useT();
+  const of = (states: FactoryState[]) => items.filter((i) => states.includes(i.state) && !finished(i));
+  // Clicking a group's name hides its cards; the count stays. Kept only while the page is open.
+  const [closed, setClosed] = useState<FactoryState[]>([]);
+  const toggle = (s: FactoryState) => setClosed((c) => (c.includes(s) ? c.filter((x) => x !== s) : [...c, s]));
+  return (
+    <LayoutGroup>
+      <div className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
+        {COLUMNS.map(([name, states]) => (
+          <section key={name} className="flex min-h-24 flex-col rounded-xl bg-raised/40 p-2">
+            <h2 className="mb-2 px-1 font-semibold">
+              {t(name)} <span className="font-normal text-muted-foreground">{of(states).length}</span>
+            </h2>
+            {states !== WAITING ? (
+              <Cards items={of(states)} now={now} />
+            ) : (
+              // Each group is a box in its state's colour inside the column, with a small capitals label, so it never reads as a column title.
+              <div className="flex flex-col gap-2">
+                {states.map((s) => {
+                  const cards = of([s]);
+                  // An empty group has nothing to open or set to Ready: only its name and its 0.
+                  const open = cards.length > 0 && !closed.includes(s);
+                  const label = (
+                    <>
+                      {t(STATE[s])} <span className="font-normal">{cards.length}</span>
+                    </>
+                  );
+                  return (
+                    <section key={s} className={cn("rounded-lg border p-2", GROUP_TONE[STATE_TONE[s]])}>
+                      <div className={cn("flex flex-wrap items-center gap-1", open && "mb-2")}>
+                        <h3 className={cn("flex-1 text-xs font-medium tracking-wide uppercase", TONE_INK[STATE_TONE[s]])}>
+                          {cards.length ? (
+                            <button type="button" aria-expanded={open} onClick={() => toggle(s)} className="flex w-full items-center gap-1.5 rounded px-1 text-left uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
+                              {label}
+                            </button>
+                          ) : (
+                            // pl-6 lines the name up with the names after a chevron (px-1, the 3.5 chevron and its gap).
+                            <span className="block pl-6">{label}</span>
+                          )}
+                        </h3>
+                        {cards.length > 0 && READY_FROM.includes(s) && <SetAllReady state={s} items={cards} />}
+                      </div>
+                      {open && <Cards items={cards} now={now} />}
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+    </LayoutGroup>
+  );
+}
+
 // target: with fresh, the server reads only that target again (the board of one project).
 async function loadBoard(fresh = false, target = "") {
   const r = await api(!fresh ? "/api/board" : target ? `/api/board?fresh=1&target=${encodeURIComponent(target)}` : "/api/board?fresh=1");
@@ -377,22 +557,13 @@ export function Board({ target = "" }: { target?: string }) {
       <div data-scroll>
       {all && data && all.length > 0 && data.length === 0 && <p className="text-muted-foreground">{t("No work item matches the filter.")}</p>}
       {!error && !data && (
-        <div aria-busy="true" className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
+        <div aria-busy="true" className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
           <span className="sr-only">{t("Loading the board…")}</span>
-          {SIDES.map(([side]) => (
-            <div key={side} className="flex flex-col gap-6">
-              <h2 className="text-lg leading-7 font-semibold">{t(side)}</h2>
-              {[2, 1].map((cards, n) => (
-                <div key={n} className="motion-safe:animate-pulse">
-                  <div className="mb-3 border-b pb-2">
-                    <div className="h-5 w-28 rounded bg-raised" />
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    {Array.from({ length: cards }, (_, c) => (
-                      <div key={c} className="h-[94px] rounded-lg border bg-raised/60" />
-                    ))}
-                  </div>
-                </div>
+          {COLUMNS.map(([name], n) => (
+            <div key={name} className="flex flex-col gap-2 rounded-xl bg-raised/40 p-2">
+              <h2 className="mb-2 px-1 font-semibold">{t(name)}</h2>
+              {Array.from({ length: 2 - (n % 2) }, (_, c) => (
+                <div key={c} className="h-[150px] rounded-lg border bg-raised/60 motion-safe:animate-pulse" />
               ))}
             </div>
           ))}
@@ -412,24 +583,7 @@ export function Board({ target = "" }: { target?: string }) {
           <Column name={t("Resolved")} items={problems.filter((i) => !problem(i))} now={now} newest />
         </div>
       )}
-      {data && (all?.length === 0 || data.length > 0) && tab === "ongoing" && (
-        <LayoutGroup>
-        <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-2">
-          {SIDES.map(([side, states]) => {
-            const of = (s: FactoryState) => data.filter((i) => i.state === s && !finished(i));
-            return (
-              <div key={side} className="flex flex-col gap-6">
-                <h2 className="text-lg leading-7 font-semibold">{t(side)}</h2>
-                {/* Every state keeps its section, an empty one with its 0, so the columns never move. */}
-                {states.map((s) => (
-                  <Column key={s} name={t(STATE[s])} items={of(s)} now={now} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-        </LayoutGroup>
-      )}
+      {data && (all?.length === 0 || data.length > 0) && tab === "ongoing" && <Kanban items={data} now={now} />}
       </div>
     </>
   );
