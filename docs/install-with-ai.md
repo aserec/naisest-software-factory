@@ -16,7 +16,7 @@ There are two ways to run the factory. Both use the same value names, listed in 
 
 1. Clone the repo and open your agent in it.
 2. Paste the prompt below into the agent. It runs `./sf setup`, asks you only for the values your setup needs, and writes them into `.env`.
-3. Run `./sf start`, then open https://localhost:3000.
+3. Run `./sf start`. It opens https://localhost:3000 in your default browser.
 
 ### The prompt
 
@@ -37,7 +37,7 @@ Install the local software factory in this repo. Follow these steps in order and
 
 | Command | What it does |
 | --- | --- |
-| `./sf start` | Runs `./sf doctor`, starts the dashboard, waits until it answers, then starts the factory for every target in `targets/` and the fixer. A part that already runs stays as it is. |
+| `./sf start` | Runs `./sf doctor`, starts the dashboard, waits until it answers, opens it in your default browser when run from a terminal, then starts the factory for every target in `targets/` and the fixer. A part that already runs stays as it is. |
 | `./sf stop` | Stops all three. A ticket in progress runs again on the next start. |
 | `./sf restart` | Stop, then start. Run it after you add a target or change `.env`. |
 | `./sf status` | Shows on or off for each part and for autostart, and the tickets that run now. |

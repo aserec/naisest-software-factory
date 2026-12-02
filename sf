@@ -54,7 +54,14 @@ start() {
   # The factory and the fixer read from the dashboard, so they start once it answers.
   local i
   for i in $(seq 60); do curl -skf -o /dev/null --max-time 5 "$url/sign-in" && break; sleep 2; done
-  curl -skf -o /dev/null --max-time 5 "$url/sign-in" || echo "The dashboard did not answer in 2 minutes; see $log. The factory and the fixer try again every minute."
+  if curl -skf -o /dev/null --max-time 5 "$url/sign-in"; then
+    # A tab in the default browser, only for a person at a terminal: autostart at login writes to a log and opens none.
+    if [ -t 1 ]; then
+      if command -v open > /dev/null; then open "$url"; elif command -v xdg-open > /dev/null; then xdg-open "$url" > /dev/null 2>&1 & fi
+    fi
+  else
+    echo "The dashboard did not answer in 2 minutes; see $log. The factory and the fixer try again every minute."
+  fi
   # local-factory.sh reads the targets from targets/ itself.
   if factory_runs; then echo "The factory already runs"; else ./local-factory.sh start; fi
   if fixer_runs; then echo "The fixer already runs"; else ./local-factory.sh fixer-start; fi
