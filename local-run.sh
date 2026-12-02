@@ -11,8 +11,8 @@ set -euo pipefail
 iid=${1:?usage: ./local-run.sh <ticket iid> [step to start from]}
 from=${2:-}
 cd "$(dirname "$0")"
-# .env in the repo root (git-ignored, see .env.example): NAME=value lines, no quotes. A variable set in the shell wins.
-while IFS='=' read -r k v || [ -n "$k" ]; do [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -z "${!k+x}" ] && export "$k=$v"; done < <(cat .env 2>/dev/null); unset k v
+# .env in the repo root (git-ignored, see .env.example): NAME=value lines, no quotes. .env wins over the same name set in the shell always.
+while IFS='=' read -r k v || [ -n "$k" ]; do [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && export "$k=$v"; done < <(cat .env 2>/dev/null); unset k v
 root=$PWD
 work=${FACTORY_WORK_DIR:-$root}
 slot=${FACTORY_WORK_DIR:+-$(basename "$FACTORY_WORK_DIR")}

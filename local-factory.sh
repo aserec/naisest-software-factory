@@ -9,8 +9,8 @@
 # Do not use local-run.sh while the factory runs: both use run/ and the same secret file.
 set -euo pipefail
 cd "$(dirname "$0")"
-# .env in the repo root (git-ignored, see .env.example): NAME=value lines, no quotes. A variable set in the shell wins.
-while IFS='=' read -r k v || [ -n "$k" ]; do [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -z "${!k+x}" ] && export "$k=$v"; done < <(cat .env 2>/dev/null); unset k v
+# .env in the repo root (git-ignored, see .env.example): NAME=value lines, no quotes. .env wins over the same name set in the shell always.
+while IFS='=' read -r k v || [ -n "$k" ]; do [[ $k =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && export "$k=$v"; done < <(cat .env 2>/dev/null); unset k v
 state="$PWD/.cache"
 pidfile="$state/factory.pid" log="$state/factory.log" slotdir="$PWD/slots"
 fixpid="$state/fixer.pid" fixlog="$state/fixer.log"
