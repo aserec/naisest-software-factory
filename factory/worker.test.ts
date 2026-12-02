@@ -1,12 +1,12 @@
 import { loadSeams } from "./config";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { QueuedRun } from "./adapters/local-ci";
 import { FACTORY_ROOT, SECRET_DIR, STATE_DIR } from "./repo";
 import { BUILD_STEPS } from "./steps/run";
-import { handler, improveDue, machineHost, nextId, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
+import { handler, improveDue, KEEP_RUNS_DAYS, machineHost, nextId, pruneRuns, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "worker-"));
 const base = { GL_TOKEN: "glpat-x", FACTORY_DASHBOARD_TOKEN: "dash", TENSORX_API_KEY: "tx" };
@@ -207,4 +207,50 @@ test("runShort fix passes the plan, accepts an empty target and returns the exit
   expect(await runShort(exec, base, "fix", "", undefined, tmpdir(), { FACTORY_PLAN: '{"id":"x"}' })).toBe(3);
   expect(env).toMatchObject({ FACTORY_PIPELINE: "fix", FACTORY_TARGET: "", FACTORY_PLAN: '{"id":"x"}' });
   expect(() => stepEnv(base, { schedule: "poll", target: "" })).toThrow(); // other steps still need a target
+});
+
+// A saved run as the worker leaves it: run/record.json with its ticket, and `ok` for a build run whose decision passed.
+function savedRun(runs: string, id: string, workItem: string, ok: boolean, daysOld = 0) {
+  const dir = join(runs, id);
+  mkdirSync(join(dir, "run"), { recursive: true });
+  writeFileSync(join(dir, "run", "record.json"), JSON.stringify({ workItem }));
+  if (ok) writeFileSync(join(dir, "ok"), "");
+  const t = new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000);
+  utimesSync(dir, t, t);
+}
+
+test("pruneRuns keeps each ticket's newest run and newest ok build run, and deletes the rest", () => {
+  const runs = tmp(), queue = tmp();
+  savedRun(runs, "1", "g/r#58", true);
+  savedRun(runs, "2", "g/r#58", true);
+  savedRun(runs, "3", "g/r#58", false); // the newest run failed: the ok run 2 stays for a resume
+  savedRun(runs, "4", "g/r#140", true);
+  savedRun(runs, "5", "g/r#140", true);
+  savedRun(runs, "6", "", false);
+  writeFileSync(join(runs, "last-id"), "6");
+  writeFileSync(join(runs, "improve-t"), "x");
+  expect(pruneRuns(runs, queue).sort()).toEqual(["1", "4"]);
+  expect(readdirSync(runs).sort()).toEqual(["2", "3", "5", "6", "improve-t", "last-id"]);
+  expect(pruneRuns(runs, queue)).toEqual([]); // nothing more to delete
+});
+
+test("pruneRuns keeps a run a queued run or the caller names, and drops a ticket's last runs after KEEP_RUNS_DAYS", () => {
+  const runs = tmp(), queue = tmp();
+  savedRun(runs, "1", "g/r#58", true);
+  savedRun(runs, "2", "g/r#58", true);
+  savedRun(runs, "3", "g/r#58", true);
+  savedRun(runs, "4", "g/r#99", true, KEEP_RUNS_DAYS + 1);
+  savedRun(runs, "5", "g/r#77", true, KEEP_RUNS_DAYS - 1);
+  writeFileSync(join(queue, "1-a.json"), JSON.stringify({ kind: "finish", target: "t", ticket: "58", buildRun: "1" }));
+  writeFileSync(join(queue, "2-b.json"), "not json");
+  expect(pruneRuns(runs, queue, new Date(), ["2"]).sort()).toEqual(["4"]);
+  expect(readdirSync(runs).sort()).toEqual(["1", "2", "3", "5"]);
+});
+
+test("a saved run deletes the older runs of its ticket", async () => {
+  const runs = tmp(), queue = tmp();
+  savedRun(runs, "5", "g/r#8", true);
+  savedRun(runs, "6", "g/r#8", true);
+  await run(fakeDocker(), runs, queue); // run 7 saves a run/ with no record, so it counts as a ticket of its own
+  expect(readdirSync(runs).sort()).toEqual(["6", "7"]);
 });

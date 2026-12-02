@@ -10,13 +10,14 @@ import { errText } from "./errors";
 import { spawn } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkVars } from "./ci-vars";
 import { TSX_IMPORT } from "./agents";
 import { QUEUE_DIR, RUNS_DIR, type QueuedRun } from "./adapters/local-ci";
 import { Hetzner, type Vm } from "./hetzner";
+import { loadRecord, RUN_DIR } from "./record";
 import { loadSeams, providerKeys, TARGETS_DIR } from "./config";
 import { FACTORY_ROOT, SECRET_DIR } from "./repo";
 import { FILE_SECRETS, WORKER_ENV_NAMES } from "./secrets";
@@ -235,6 +236,12 @@ export async function runOne(q: QueuedRun, id: string, { exec, base, open, image
     await helper(mounts.slice(0, 2), async (c) => void (await docker("cp", `${c}:${FACTORY_ROOT}/run`, out)));
     rmSync(join(out, "run", "target", "node_modules"), { recursive: true, force: true });
     if (q.kind === "build" && decisionOk) writeFileSync(join(out, "ok"), "");
+    try {
+      const gone = pruneRuns(runsDir, queueDir, new Date(), [id]);
+      if (gone.length) console.log(`run ${id}: deleted the saved runs no ticket can continue from: ${gone.join(" ")}`);
+    } catch (e) {
+      console.log(`run ${id}: could not delete old saved runs (${errText(e, 200)})`);
+    }
   } finally {
     mkdirSync(queueDir, { recursive: true });
     for (const f of readdirSync(asked)) renameSync(join(asked, f), join(queueDir, f));
@@ -280,6 +287,60 @@ export function nextId(runsDir = RUNS_DIR): string {
   const id = (existsSync(f) ? Number(readFileSync(f, "utf8")) : 0) + 1;
   writeFileSync(f, String(id));
   return String(id);
+}
+
+// How long a ticket's last saved runs stay. Past it, a request on an old change or a resume finds no saved run,
+// says so on the ticket, and factory_ready starts the ticket again.
+export const KEEP_RUNS_DAYS = 30;
+
+// Each saved run is a whole clone of the target (1-2 GB), so the runs dir must not keep them all. Per ticket
+// (record.json's workItem) the newest run stays, and the newest build run marked ok, the only one a resume, a
+// request round or a finish run reads. A run a queued run names, and the runs in keep, stay too. Every other run
+// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. Files such as last-id and improve-* stay.
+// Returns the deleted run ids.
+export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Date(), keep: string[] = []): string[] {
+  if (!existsSync(runsDir)) return [];
+  const kept = new Set(keep);
+  if (existsSync(queueDir)) {
+    for (const f of readdirSync(queueDir).filter((n) => n.endsWith(".json"))) {
+      try {
+        const q = JSON.parse(readFileSync(join(queueDir, f), "utf8"));
+        if (q.buildRun) kept.add(String(q.buildRun));
+      } catch {
+        // takeQueue moves a bad file aside
+      }
+    }
+  }
+  const runs = readdirSync(runsDir)
+    .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n)).isDirectory())
+    .sort((a, b) => Number(b) - Number(a)); // newest first
+  const newest = new Set<string>(), newestOk = new Set<string>();
+  const old = now.getTime() - KEEP_RUNS_DAYS * 24 * 60 * 60 * 1000;
+  const gone: string[] = [];
+  for (const r of runs) {
+    const dir = join(runsDir, r);
+    let ticket = "";
+    try {
+      ticket = loadRecord(join(dir, RUN_DIR)).workItem ?? "";
+    } catch {
+      // a run with no readable record is a ticket of its own
+      ticket = `run ${r}`;
+    }
+    const ok = existsSync(join(dir, "ok"));
+    let stays = kept.has(r);
+    if (!newest.has(ticket)) {
+      newest.add(ticket);
+      stays ||= statSync(dir).mtimeMs >= old;
+    }
+    if (ok && !newestOk.has(ticket)) {
+      newestOk.add(ticket);
+      stays ||= statSync(dir).mtimeMs >= old;
+    }
+    if (stays) continue;
+    rmSync(dir, { recursive: true, force: true });
+    gone.push(r);
+  }
+  return gone;
 }
 
 export async function main(base: NodeJS.ProcessEnv = process.env, exec: Exec = realExec) {
