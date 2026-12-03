@@ -244,7 +244,24 @@ if [ -n "$user" ]; then
 ${c.login ? `  FACTORY_USER=$user FACTORY_URL=$url FACTORY_STORAGE=$auth bash -c ${shellQuote(c.login)} > run/login.log 2>&1 || { echo "the login failed; the end of run/login.log:"; tail -20 run/login.log; code=1; }\n` : ""}  [ $code = 0 ] && [ ! -s "$auth" ] && { echo "no session for $user: write a Playwright storage state to run/auth-$user.json"; code=1; }
   storage=(--load-storage "$auth")
 fi
-[ $code = 0 ] && (cd "$dir" && ./node_modules/.bin/playwright screenshot \${storage[@]+"\${storage[@]}"} --viewport-size "$width, 800" --wait-for-timeout 3000 "$url" "$root/run/proof/$name.png")
+# The browser server (factory/browser-server.ts) when the factory started one: the sandbox's own Chromium dies on real pages.
+if [ $code = 0 ] && [ -n "\${PW_TEST_CONNECT_WS_ENDPOINT:-}" ] && [ -e "$dir/node_modules/@playwright/test" ]; then
+  (cd "$dir" && node -e '
+const { chromium } = require(process.cwd() + "/node_modules/@playwright/test");
+const [url, width, path, auth] = process.argv.slice(1);
+(async () => {
+  const browser = await chromium.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT);
+  const context = await browser.newContext({ viewport: { width: Number(width), height: 800 }, ...(auth && { storageState: auth }) });
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path });
+  await browser.close();
+})().catch((e) => { console.error(e.message); process.exit(1); });
+' "$url" "$width" "$root/run/proof/$name.png" "\${storage[1]:-}")
+elif [ $code = 0 ]; then
+  (cd "$dir" && ./node_modules/.bin/playwright screenshot \${storage[@]+"\${storage[@]}"} --viewport-size "$width, 800" --wait-for-timeout 3000 "$url" "$root/run/proof/$name.png")
+fi
 code=$((code || $?))
 kill -- -$pid 2>/dev/null
 [ $code = 0 ] || { echo "the shot failed; the end of run/preview.log:"; tail -20 run/preview.log; }

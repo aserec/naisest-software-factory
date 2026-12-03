@@ -7,7 +7,7 @@
 // ponytail: Linux starts no server; Chromium is expected to run inside its sandbox there. Add it if the runner image shows otherwise.
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./sandbox";
@@ -27,10 +27,23 @@ const PROFILE = `(version 1)
 // pnpm without shamefullyHoist links only direct dependencies at the top, so playwright-core may be missing there
 // (a target after its pnpm move: every e2e test ran inside the sandbox and failed). playwright and @playwright/test
 // share playwright-core's version.
+// A workspace root may have none at all (em-nucleo: only apps/webapp declares it), so its packages come next. Their
+// @playwright/test goes first: the server is for e2e tests, and another package may use a different playwright for vitest.
 export function playwrightVersion(clone: string): string | undefined {
-  for (const pkg of ["playwright-core", "playwright", "@playwright/test"]) {
+  const packages = ["apps", "packages"].flatMap((d) => {
     try {
-      const v = JSON.parse(readFileSync(join(clone, "node_modules", pkg, "package.json"), "utf8")).version;
+      return readdirSync(join(clone, d)).sort().map((name) => join(d, name));
+    } catch {
+      return []; // no such folder
+    }
+  });
+  const places = [
+    ...["playwright-core", "playwright", "@playwright/test"].map((pkg) => [".", pkg]),
+    ...["@playwright/test", "playwright"].flatMap((pkg) => packages.map((dir) => [dir, pkg])),
+  ];
+  for (const [dir, pkg] of places) {
+    try {
+      const v = JSON.parse(readFileSync(join(clone, dir, "node_modules", pkg, "package.json"), "utf8")).version;
       return typeof v === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v) ? v : undefined;
     } catch {
       // not installed under this name

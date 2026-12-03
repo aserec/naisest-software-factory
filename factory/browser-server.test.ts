@@ -25,6 +25,21 @@ test("a pnpm clone with only @playwright/test at the top still gets its Playwrig
   expect(playwrightVersion(clone("1.64.1", "@playwright/test"))).toBe("1.64.1");
 });
 
+// em-nucleo: the workspace root has no Playwright, so every e2e test ran in the single-process browser and failed.
+test("a workspace package's own @playwright/test is found when the root has none, and the vitest one is not taken for it", () => {
+  const dir = clone();
+  const add = (at: string, pkg: string, version: string) => {
+    mkdirSync(join(dir, at, "node_modules", pkg), { recursive: true });
+    writeFileSync(join(dir, at, "node_modules", pkg, "package.json"), JSON.stringify({ version }));
+  };
+  add("apps/design-system", "playwright", "1.65.1");
+  expect(playwrightVersion(dir)).toBe("1.65.1");
+  add("apps/webapp", "@playwright/test", "1.59.1");
+  expect(playwrightVersion(dir)).toBe("1.59.1");
+  add(".", "playwright-core", "1.62.1");
+  expect(playwrightVersion(dir)).toBe("1.62.1");
+});
+
 test("no server off macOS, without Playwright in the clone, or without a clone", async () => {
   expect(await withBrowserServer(clone("1.64.1"), process.env, async (v) => v, "linux")).toEqual({});
   expect(await withBrowserServer(clone(), process.env, async (v) => v, "darwin")).toEqual({});
