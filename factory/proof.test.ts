@@ -312,6 +312,21 @@ test("shoot.sh with no user shoots without a session", () => {
   expect(r.args).not.toContain("--load-storage");
 });
 
+// The sandbox's single-process Chromium dies on a real page, so a shot goes through the browser server when there is one.
+test("shoot.sh shoots through the browser server with the session and the width when the factory started one", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "shoot-")));
+  writeShooter(dir, { preview: "sleep 30" });
+  page(dir);
+  mkdirSync(join(dir, "run/proof"), { recursive: true });
+  mkdirSync(join(dir, "node_modules/@playwright/test"), { recursive: true });
+  writeFileSync(join(dir, "run/auth-teacher.json"), "{}");
+  // A stub Playwright that writes what it was asked to the shot itself.
+  writeFileSync(join(dir, "node_modules/@playwright/test/index.js"), `exports.chromium = { connect: async (ws) => ({ close: async () => {}, newContext: async (o) => ({ newPage: async () => { let at; return { goto: async (u) => { at = u; }, waitForTimeout: async () => {}, screenshot: async ({ path }) => require("fs").writeFileSync(path, JSON.stringify([ws, at, o])) }; } }) }) };`);
+  const r = spawnSync("bash", ["run/shoot.sh", `file://${dir}/args-page`, "page", "390", ".", "teacher"], { cwd: dir, encoding: "utf8", env: { ...process.env, PW_TEST_CONNECT_WS_ENDPOINT: "ws://127.0.0.1:1/abc" } });
+  expect(r.status).toBe(0);
+  expect(JSON.parse(readFileSync(join(dir, "run/proof/page.png"), "utf8"))).toEqual(["ws://127.0.0.1:1/abc", `file://${dir}/args-page`, { viewport: { width: 390, height: 800 }, storageState: `${dir}/run/auth-teacher.json` }]);
+});
+
 // The real record.sh against a stub playwright that writes a video where Playwright would.
 test("record.sh runs one test with video on next to the target's config, keeps the test env, and leaves no config behind", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "record-")));
