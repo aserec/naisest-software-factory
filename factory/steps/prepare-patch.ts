@@ -14,7 +14,7 @@ export const previewLine = (c: FactoryCommands) =>
     ? `Preview: start the app with \`${c.preview}\`. It serves ${c.previewUrl}. ${c.login ? `Login: this repo logs seeded users in with \`${c.login}\`. Read it to learn the user names.` : "Login: this repo has no login command."}`
     : "Preview: this repo has no preview command. Take no screenshots; prove the change with tests only.";
 
-// A conflict round's task: the fixed request, the files the merge left with markers, and what the base branch did since the run began.
+// The task of a round whose merge has conflicts: the fixed request, the files the merge left with markers, and what the base branch did since the run began.
 async function conflictsText(ctx: StepContext, base: string, files: string[]): Promise<string> {
   // The commits only help the agent: a failed read is logged and the round goes on without them.
   const commits = await ctx.codeHost.baseCommits(ctx.record.startedAt).catch((e) => (console.log(`Reading the commits of ${base} failed: ${errText(e)}`), []));
@@ -34,8 +34,13 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const resumeSessionId = facts(ctx).resumeSession("prepare-patch");
   const round = facts(ctx).roundStart ? facts(ctx).openRound : undefined;
   const requests = round && !round.conflicts ? round.requests.map((q) => wrapRequest(q.author, q.body)).join("\n\n") : undefined;
-  // A conflict round merges the base branch into the restored clone before install, so install sees the merged lockfile.
-  let conflicts = round?.conflicts ? await conflictsText(ctx, base, await ctx.repo.mergeBase(base)) : undefined;
+  // Every round merges the base branch into the restored clone before install: the author sees the current code, and install the merged lockfile.
+  let conflicts: string | undefined;
+  if (round) {
+    // Saved in the round: when a network error runs this step again, the second merge finds no conflicts but the markers are still there.
+    round.conflictedFiles = [...new Set([...(round.conflictedFiles ?? []), ...(await ctx.repo.mergeBase(base))])];
+    if (round.conflicts || round.conflictedFiles.length) conflicts = await conflictsText(ctx, base, round.conflictedFiles);
+  }
   // Read the commands before the agent runs, so the agent cannot change what the gate runs.
   // A resumed clone or a round's restored clone holds the agent's edits, so it uses the saved commands.
   // raw keeps {port} for the record; commands has this run's port.
@@ -65,7 +70,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   // A new session has no memory: it gets the repo's instructions and the ticket, then the requests if this is a round.
   const fresh = async () => `${prompt("prepare")}${localSection(await ctx.repo.readBase(localPath("author")))}\n\n${rootLine(ctx.dir)}\n\n${previewLine(commands)}\n\n${await ticketText(ctx)}${requests ? `\n\n${requests}` : ""}${conflicts ? `\n\n${conflicts}` : ""}`;
   // A resumed session already has the repo's instructions, and a round's session already has the ticket.
-  const text = !resumeSessionId ? await fresh() : (conflicts ?? (requests ? `${prompt("request")}\n${requests}` : CONTINUE));
+  const text = !resumeSessionId ? await fresh() : ([requests && `${prompt("request")}\n${requests}`, conflicts].filter(Boolean).join("\n\n") || CONTINUE);
   let r = await agent(ctx, "author", author, { ...job, prompt: text, resume: resumeSessionId });
   // The saved session cannot be loaded: do the round in a new session.
   if ((requests || conflicts) && resumeSessionId && !r.ok && !r.stopped && !r.limitHit) r = await agent(ctx, "author", author, { ...job, prompt: await fresh() });
