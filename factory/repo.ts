@@ -3,7 +3,7 @@
 // (insteadOf, extraHeader) or run code (fsmonitor, diff.external, textconv, filters, hooks).
 import { setTimeout as wait } from "node:timers/promises";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,6 +89,17 @@ export function sandboxSettings(dir: string, home: string, store?: string, platf
 // The longest one target command (install, lint, test, build) may take.
 const COMMAND_LIMIT_MS = 30 * 60_000;
 
+// A local run's Playwright browsers, linked into a dir under the throwaway HOME. A target whose install runs
+// `playwright install` finds them there: its download host is not on the allowlist (ticket 58). Playwright takes a lock in
+// this dir and deletes browsers it thinks nobody uses, so it gets links and never the Mac's own dir.
+function linkBrowsers(home: string, from = ""): Record<string, string> {
+  if (!from || !existsSync(from)) return {};
+  const dir = join(home, "ms-playwright");
+  mkdirSync(dir);
+  for (const name of readdirSync(from).filter((n) => !n.startsWith("."))) symlinkSync(join(from, name), join(dir, name));
+  return { PLAYWRIGHT_BROWSERS_PATH: dir };
+}
+
 // Runs a target command (install, lint, test, build) inside @anthropic-ai/sandbox-runtime.
 async function sandboxed(cmd: string, dir: string, env: NodeJS.ProcessEnv) {
   // ponytail: local runs only (local-run.sh sets it; the CI job env list never passes it). One shared store, so an
@@ -108,9 +119,10 @@ async function sandboxed(cmd: string, dir: string, env: NodeJS.ProcessEnv) {
     const script = store ? `cd ${shellQuote(dir)} && ${cmd}` : cmd;
     // The target's Playwright tests reach a browser outside the sandbox (see browser-server.ts).
     const corepack = localCorepackHome(env);
+    const browsers = store ? linkBrowsers(home, env.PLAYWRIGHT_BROWSERS_PATH) : {};
     // ponytail: local runs only. A CI job gets a new VM, so nothing is left on its port.
     if (store) await freePort(env.FACTORY_PORT || DEFAULT_PORT);
-    return await withBrowserServer(dir, env, (browser) => sh(SRT, ["--settings", settings, "-c", script], store ? home : dir, { ...testEnv(env), PATH: env.PATH, LANG: env.LANG, HOME: home, ...(store && { pnpm_config_store_dir: store }), ...(corepack && { COREPACK_HOME: corepack }), ...docker?.vars, ...browser }, COMMAND_LIMIT_MS));
+    return await withBrowserServer(dir, env, (browser) => sh(SRT, ["--settings", settings, "-c", script], store ? home : dir, { ...testEnv(env), PATH: env.PATH, LANG: env.LANG, HOME: home, ...(store && { pnpm_config_store_dir: store }), ...(corepack && { COREPACK_HOME: corepack }), ...docker?.vars, ...browsers, ...browser }, COMMAND_LIMIT_MS));
   } finally {
     await docker?.stop();
     rmSync(home, { recursive: true, force: true });

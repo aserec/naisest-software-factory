@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
@@ -156,6 +156,29 @@ test("gate sandbox allows the Docker proxy's dir, and never the real Docker sock
 test("gate sandbox on macOS lets fs.watch reach FSEvents, so a dev server sees its files", () => {
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "darwin").network.allowMachLookup).toEqual(["com.apple.FSEvents"]);
   expect(sandboxSettings("/w/run/target", "/tmp/h", undefined, "linux").network).not.toHaveProperty("allowMachLookup");
+});
+
+// Ticket 58: its install ran `playwright install chromium`, found no browsers in the throwaway HOME and could not download them.
+// Playwright also takes a lock in the browsers dir, so the dir must be writable while the Mac's own browsers stay as they are.
+test("a local run's commands find the Mac's Playwright browsers and cannot change them", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "repo-run-"));
+  const browsers = mkdtempSync(join(homedir(), ".browsers-test-"));
+  mkdirSync(join(browsers, "chromium-1"));
+  writeFileSync(join(browsers, "chromium-1/INSTALLATION_COMPLETE"), "");
+  const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  try {
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, FACTORY_PORT: "39107", FACTORY_PNPM_STORE: mkdtempSync(join(tmpdir(), "store-")), PLAYWRIGHT_BROWSERS_PATH: browsers };
+    const repo = gitRepo(dir, join(dir, "x.git"), "file:///none", "tok", env);
+    const found = await repo.run('test -f "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/INSTALLATION_COMPLETE" && mkdir "$PLAYWRIGHT_BROWSERS_PATH/__dirlock"');
+    expect(found.output).toBe("");
+    expect(found.ok).toBe(true);
+    expect((await repo.run('rm "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/INSTALLATION_COMPLETE"')).ok).toBe(false);
+    expect(readdirSync(browsers)).toEqual(["chromium-1"]);
+    expect(readdirSync(join(browsers, "chromium-1"))).toEqual(["INSTALLATION_COMPLETE"]);
+  } finally {
+    out.mockRestore();
+    rmSync(browsers, { recursive: true, force: true });
+  }
 });
 
 // A local run has no CI job log: the step's log is what the factory process writes, so a command's output must go there.
