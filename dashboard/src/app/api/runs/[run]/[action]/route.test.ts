@@ -75,6 +75,26 @@ describe("POST /api/runs/[run]/[action]", () => {
   });
 });
 
+describe("GET /api/runs/[run]/requests", () => {
+  const requests = (r: string) => GET(new Request("http://x"), { params: Promise.resolve({ run: r, action: "requests" }) });
+
+  it("gives this run's requests with their outcome, so the dashboard can follow one to its end", async () => {
+    const other = `${run}-other`;
+    getDb().addEvents([ev("run_start", other), ev("label_change", other, { to: "factory_running" })]);
+    await post(other, "stop");
+    const sent = (await (await post(run, "stop")).json()) as { id: string };
+    expect(await (await requests(run)).json()).toMatchObject([{ id: sent.id, kind: "stop" }]);
+    getDb().finish(sent.id, "stopped");
+    expect(await (await requests(run)).json()).toMatchObject([{ id: sent.id, outcome: "stopped", doneAt: expect.any(String) }]);
+  });
+
+  it("answers 401 without a session, and 404 for an unknown run", async () => {
+    expect((await requests("nope")).status).toBe(404);
+    who.session = false;
+    expect((await requests(run)).status).toBe(401);
+  });
+});
+
 describe("GET /api/runs/[run]/state", () => {
   it("gives the state, the allowed actions and the pending requests, and a cancelled stop is not pending", async () => {
     expect(await (await state(run)).json()).toEqual({ state: "running", actions: ["stop"], restarted: false, pending: [], refusals: { resume: "run is not stopped", restart: "run is not stopped", ready: "work item is not blocked or waiting for info" } });

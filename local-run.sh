@@ -108,19 +108,25 @@ for step in "${steps[@]}"; do
   # A round's event step restored the earlier run's run/ and its run-id: this run keeps its own number.
   [ "$step" != event ] || echo "$run_id" > run/run-id
 done
-# A blocked run never continues: keep only its record, so dropBlockedRuns (factory/worker.ts) deletes every saved run
-# of its ticket, this one too. run/ goes as well. The worker path sits in the code, not in argv: worker.ts starts the
-# worker when argv[1] ends with worker.ts.
+# As the worker does after each run: pruneRuns (factory/worker.ts) deletes the saved runs no ticket can continue from,
+# a blocked ticket's runs too, and keeps this run unless it blocked. The worker path sits in the code, not in argv:
+# worker.ts starts the worker when argv[1] ends with worker.ts.
+prune_runs() {
+  node --import "$tsx" --input-type=module -e "const { pruneRuns } = await import('$root/factory/worker.ts'); const gone = pruneRuns(process.argv[1], process.argv[2], new Date(), [process.argv[3]]); if (gone.length) console.log('deleted the saved runs no ticket can continue from: ' + gone.join(' '))" "$runs" "$root/.cache/queue" "$run_id"
+}
+# A blocked run never continues: keep only its record, so pruneRuns deletes every saved run of its ticket, this one
+# too. run/ goes as well.
 if [ "$(node -p 'JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1)?.step' 2>/dev/null)" = blocked ]; then
   mkdir -p "$runs/$run_id/run" && cp run/record.json "$runs/$run_id/run/"
   rm -rf ./run
-  node --import "$tsx" --input-type=module -e "const { dropBlockedRuns } = await import('$root/factory/worker.ts'); const gone = dropBlockedRuns(process.argv[1], process.argv[2]); if (gone.length) console.log('deleted the saved runs of blocked tickets: ' + gone.join(' '))" "$runs" "$root/.cache/queue"
+  prune_runs
   exit 0
 fi
 # As the worker does: keep run/ without node_modules or .venv (its scripts name this slot's path; install rebuilds it), with `ok` once decision ended well, for a later round or resume.
-# ponytail: $runs only grows for tickets that did not block; delete old run dirs by hand when the disk fills.
+# .next is the target's build output, about 900 MB a run; the gate builds it again.
 mkdir -p "$runs/$run_id"
-rsync -a --delete --exclude /target/node_modules --exclude /target/.venv run/ "$runs/$run_id/run/"
+rsync -a --delete --exclude /target/node_modules --exclude /target/.venv --exclude /target/.next run/ "$runs/$run_id/run/"
+prune_runs
 [ "$pipeline" = build ] || exit 0 # only a build run vouches with `ok`, as in the worker
 touch "$runs/$run_id/ok"
 # The decision step queued a finish run for this build when it decided to merge. The worker would take it from the queue;

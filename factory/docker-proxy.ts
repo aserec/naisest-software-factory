@@ -15,17 +15,19 @@ export const PROJECT_LABEL = "com.docker.compose.project";
 // Docker Desktop's socket. /var/run/docker.sock links to it.
 export const DOCKER_SOCKET = join(homedir(), ".docker/run/docker.sock");
 
-// The compose project name of each target: its repo's name, as compose names a project after the clone's dir.
+// The compose project name of a target: its repo's name. undefined: the factory cannot read the target file.
+// The clone's dir is always run/target, so compose would name every project "target": startDockerProxy sets this name instead.
+export function targetProject(name: string): string | undefined {
+  try {
+    const t = loadTarget(name);
+    return (t.githubRepo ?? t.projectPath).split("/").pop()!.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  } catch {
+    return undefined; // a target file the factory cannot read runs nothing either
+  }
+}
+
 export function targetProjects(dir = TARGETS_DIR): string[] {
-  const names = readdirSync(dir).filter((f) => f.endsWith(".yml")).map((f) => f.slice(0, -4));
-  return names.flatMap((n) => {
-    try {
-      const t = loadTarget(n);
-      return [(t.githubRepo ?? t.projectPath).split("/").pop()!.toLowerCase().replace(/[^a-z0-9_-]/g, "")];
-    } catch {
-      return []; // a target file the factory cannot read runs nothing either
-    }
-  });
+  return readdirSync(dir).filter((f) => f.endsWith(".yml")).flatMap((f) => targetProject(f.slice(0, -4)) ?? []);
 }
 
 // What the rules need to know about Docker objects that already exist. undefined: there is no such object.
@@ -220,7 +222,7 @@ export function proxyServer(rules: Rules, socket = DOCKER_SOCKET): Server {
 
 export interface DockerProxy {
   dir: string; // the sandbox must allow unix sockets under it
-  vars: Record<string, string>; // DOCKER_HOST and DOCKER_CONFIG for the sandboxed command
+  vars: Record<string, string>; // DOCKER_HOST, DOCKER_CONFIG and COMPOSE_PROJECT_NAME for the sandboxed command
   stop(): Promise<void>;
 }
 
@@ -240,9 +242,10 @@ export async function startDockerProxy(clone: string, env: NodeJS.ProcessEnv, pl
   const open = new Set<import("node:net").Socket>();
   server.on("connection", (s) => (open.add(s), s.on("close", () => open.delete(s))));
   await new Promise<void>((done, fail) => server.once("error", fail).listen(sock, done));
+  const project = env.FACTORY_TARGET ? targetProject(env.FACTORY_TARGET) : undefined;
   return {
     dir,
-    vars: { DOCKER_HOST: `unix://${sock}`, DOCKER_CONFIG: config },
+    vars: { DOCKER_HOST: `unix://${sock}`, DOCKER_CONFIG: config, ...(project && { COMPOSE_PROJECT_NAME: project }) },
     stop: () => new Promise((done) => {
       server.close(() => (rmSync(dir, { recursive: true, force: true }), done()));
       for (const s of open) s.destroy();

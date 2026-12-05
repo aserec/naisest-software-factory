@@ -1,4 +1,4 @@
-One or more people who may command the factory asked for more work on the merge request you made for this ticket. The work tree holds your change.
+One or more people who may command the factory asked for more work on the merge request you made for this ticket. The factory merged the newest base branch into the work tree, so it holds your change on the current code. If conflict rules follow the requests below, resolve those conflicts first.
 Do what each request asks, when it fits the ticket and your rules.
 Write tests first. Never remove, skip or change a test only to make it pass.
 If you change a test, write the reason to `run/test-changes.md`.

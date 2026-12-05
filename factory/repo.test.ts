@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -341,6 +341,27 @@ test("mergeBase merges the moved base branch into the work tree, lists the confl
   expect((await repo.diff()).numstat).not.toContain("theirs.txt");
   const sha = await repo.commitAndPush("factory/8-test", "change");
   expect(git(server, "rev-parse", `${sha}^`)).toBe(newBase);
+});
+
+// A request round merges the base branch every time, also when it has not moved.
+test("mergeBase keeps the work tree as it is when the base branch has not moved", async () => {
+  const root = mkdtempSync(join(tmpdir(), "repo-test-"));
+  const seed = join(root, "seed");
+  git(root, "init", "-q", "-b", "master", seed);
+  writeFileSync(join(seed, "a.txt"), "a\n");
+  git(seed, "add", ".");
+  git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base");
+  const server = join(root, "server.git");
+  git(root, "clone", "-q", "--bare", seed, server);
+  const dir = join(root, "run/target");
+  const repo = gitRepo(dir, join(root, "run/target.git"), `file://${server}`, "tok", process.env);
+  await repo.clone("master");
+  writeFileSync(join(dir, "a.txt"), "MINE\n");
+  writeFileSync(join(dir, "mine.txt"), "new\n");
+  expect(await repo.mergeBase("master")).toEqual([]);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("MINE\n");
+  expect(readFileSync(join(dir, "mine.txt"), "utf8")).toBe("new\n");
+  expect(await repo.readBase("a.txt")).toBe("a\n");
 });
 
 test("a command past its limit is stopped, with the processes it started", async () => {

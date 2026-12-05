@@ -114,6 +114,15 @@ describe("session", () => {
     request.cookie = "";
     expect(await sessionUser()).toBeUndefined();
   });
+
+  it("a GitHub sign-in stays signed in for 30 days, then ends", async () => {
+    const { sessionUser } = await load();
+    const DAY = 24 * 3_600_000;
+    request.cookie = await cookieFor({ userId: 9, username: "ann", signIn: "github", loginAt: Date.now() - 29 * DAY });
+    expect(await sessionUser()).toEqual({ userId: 9, username: "ann", signIn: "github" });
+    request.cookie = await cookieFor({ userId: 9, username: "ann", signIn: "github", loginAt: Date.now() - 30 * DAY - 1000 });
+    expect(await sessionUser()).toBeUndefined();
+  });
 });
 
 describe("Auth.js wiring", () => {

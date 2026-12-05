@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { api } from "@/lib/api";
 import type { Action } from "@/server/run-view";
 import type { FactoryState } from "@/server/seams";
+import { useSendAction } from "./action-toasts";
 import { LoadError } from "./shell";
 import { useT } from "./use-preferences";
 
@@ -63,9 +64,10 @@ export function RunControls({ run }: { run: string }) {
       return (await r.json()) as RunState;
     },
   });
+  const sendAction = useSendAction();
   const send = useMutation({
     mutationFn: async (action: Action) => {
-      const r = await api(`/api/runs/${encodeURIComponent(run)}/${action}`, { method: "POST" });
+      const r = await sendAction(action, run);
       // 409: the same request already waits. 403: the server's sentence says which role is missing.
       if (r.status === 409) throw new Error(t("{name} is already requested.", { name: t(NAME[action]) }));
       if (!r.ok) throw new Error(t("Could not send {name}. {detail}", { name: t(NAME[action]), detail: r.status === 403 ? await r.text() : t("Try again.") }));

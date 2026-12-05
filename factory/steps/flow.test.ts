@@ -2391,6 +2391,50 @@ test("a round that hits the usage limit is resumed with CONTINUE, not the reques
   expect(runFacts(first.record).roundStart).toBe(false);
   expect(retry.record.requestRounds!.at(-1)!.answer).toBe("- @dev: added the screenshot"); // the CONTINUE run's answer is the round's answer
 });
+// Ticket 243: its clone was older than the merge of 241, so the author could not see the code the request was about.
+test("a request round installs on the newest develop and, with no conflicts, gives the author no conflicts prompt", async () => {
+  const { w } = await requestWorld();
+  const dir = tmp();
+  await eventJob(w, dir);
+  const run = w.ctx.repo.run;
+  let baseAtInstall: string[] | undefined;
+  w.ctx.repo.run = async (cmd) => {
+    if (cmd.startsWith("pnpm install")) baseAtInstall ??= [...w.mergedBase];
+    return run(cmd);
+  };
+  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
+  expect(baseAtInstall).toEqual(["develop"]);
+  const text = w.claudeRuns.at(-1)!.prompt;
+  expect(text).toContain(REQUESTS);
+  expect(text).not.toContain("resolving-merge-conflicts");
+});
+test.each([["the saved session", false], ["a new session", true]])("a request round whose merge conflicts gives %s the requests, the conflicts prompt and the conflicted files", async (_n, sessionLost) => {
+  const { w, runs } = await roundPrepare({ conflictedFiles: ["src/List.tsx"] }, (job) => (sessionLost && job.resume ? { ok: false, text: "No conversation found" } : undefined));
+  const run = runs.at(-1)!;
+  expect(run.resume === undefined).toBe(sessionLost);
+  expect(run.prompt).toContain(REQUESTS);
+  expect(run.prompt).toContain(`<request author="dev">@factory and rename the prop</request>`);
+  expect(run.prompt).toContain('<skill name="resolving-merge-conflicts">');
+  expect(run.prompt).toContain("- `src/List.tsx`");
+  expect(w.states).toEqual(["running"]);
+});
+test("a request round that a network error runs again after its merge keeps the conflicted files", async () => {
+  const { w } = await requestWorld();
+  const dir = tmp();
+  await eventJob(w, dir);
+  let merges = 0;
+  w.ctx.repo.mergeBase = async () => (merges++ === 0 ? ["src/List.tsx"] : []); // the second merge starts from the merged tree
+  const run = w.ctx.repo.run;
+  let installs = 0;
+  w.ctx.repo.run = async (cmd) => {
+    if (cmd.startsWith("pnpm install") && installs++ === 0) throw new TypeError("fetch failed");
+    return run(cmd);
+  };
+  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
+  expect(merges).toBe(2);
+  expect(w.claudeRuns.at(-1)!.prompt).toContain(REQUESTS);
+  expect(w.claudeRuns.at(-1)!.prompt).toContain("- `src/List.tsx`");
+});
 // A conflict round: no request, but develop moved and the waiting change no longer merges.
 async function conflictWorld() {
   const { first, w } = await requestWorld({ conflicts: true, conflictedFiles: ["src/List.tsx"] });

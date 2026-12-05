@@ -78,6 +78,15 @@ test("a ticket whose start fails is skipped and the next ticket still starts", a
 });
 
 // Task B4: new runs only while new_runs is on. An unreachable dashboard counts as off for new runs.
+test("poller starts nothing while the 5-hour usage window is used up, and starts again once it resets", async () => {
+  const window = (used: number, resetsInMs: number) => ({ used, resetsAt: new Date(Date.now() + resetsInMs).toISOString() });
+  const spent = fakeCtx({ ready: [3], running: 0 });
+  spent.dashboard = fakeDashboard({ limits: { fiveHour: window(1.01, 60_000), sevenDay: window(0.4, 86_400_000) } });
+  expect(await pollReady(spent)).toEqual([]);
+  const reset = fakeCtx({ ready: [3], running: 0 });
+  reset.dashboard = fakeDashboard({ limits: { fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) } });
+  expect(await pollReady(reset)).toEqual(["3"]);
+});
 test("poller starts nothing while new_runs is off or the dashboard is down", async () => {
   const off = fakeCtx({ ready: [3], running: 0 });
   off.dashboard = fakeDashboard({ switches: on({ new_runs: false }) });
@@ -284,6 +293,33 @@ test("the --list poll sets a requested ticket ready and lists it to run", async 
   } finally {
     process.argv = argv;
     log.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+// local-factory.sh has no hourly retry: its poll resumes a run paused at the usage limit once the plan's windows reset.
+test("the --list poll resumes a waiting run once the usage limit resets, not while it is used up or the run is alive", async () => {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const argv = process.argv;
+  const window = (used: number, resetsInMs: number) => ({ used, resetsAt: new Date(Date.now() + resetsInMs).toISOString() });
+  const poll = async (limits: { fiveHour: ReturnType<typeof window>; sevenDay: ReturnType<typeof window> }, alive = "") => {
+    const ctx = fakeCtx({ waiting: [{ iid: 9, sessionId: "s9" }], running: 0 });
+    ctx.dashboard = fakeDashboard({ limits });
+    process.argv = [...argv, "--list", ...(alive ? [`--alive=${alive}`] : [])];
+    log.mockClear();
+    await main(ctx);
+    return log.mock.calls.map((c) => c[0]);
+  };
+  try {
+    expect(await poll({ fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) })).toEqual(["9:109"]);
+    expect(await poll({ fiveHour: window(1.01, 60_000), sevenDay: window(0.4, 86_400_000) })).toEqual([""]);
+    expect(await poll({ fiveHour: window(0.2, 60_000), sevenDay: window(1, 86_400_000) })).toEqual([""]);
+    expect(await poll({ fiveHour: window(1.01, -60_000), sevenDay: window(0.4, 86_400_000) }, "9")).toEqual([""]);
+  } finally {
+    process.argv = argv;
+    log.mockRestore();
+    err.mockRestore();
     vi.unstubAllEnvs();
   }
 });

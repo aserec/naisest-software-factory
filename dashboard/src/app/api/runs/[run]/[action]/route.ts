@@ -7,11 +7,17 @@ type Ctx = { params: Promise<{ run: string; action: string }> };
 const KINDS = ["stop", "resume", "restart", "ready"] as const;
 
 // What the run page needs to pick its buttons: the run view's state, the actions it allows, whether it was restarted, and what is waiting.
+// GET requests: the run's requests with their outcome. The dashboard's action toasts follow each request they sent to its end.
 export async function GET(_req: Request, { params }: Ctx) {
   const { run, action } = await params;
-  if (action !== "state") return new Response("not found", { status: 404 });
+  if (action !== "state" && action !== "requests") return new Response("not found", { status: 404 });
   if (!(await auth())) return new Response("sign in first", { status: 401 });
   const db = getDb();
+  if (action === "requests") {
+    const first = db.events({ run, limit: 1 }).events[0];
+    if (!first) return new Response("run not found", { status: 404 });
+    return Response.json(db.requests({ target: first.target }).filter((r) => r.run === run) satisfies ControlRequest[]);
+  }
   const view = db.view(run);
   if (!view) return new Response("run not found", { status: 404 });
   const { state, actions, restarted, pending, refusals } = view;

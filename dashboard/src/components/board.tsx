@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
 import { ago, cn, usd, when as at, words, workItemKey } from "@/lib/utils";
 import { translator, type T } from "@/lib/i18n";
+import { useSendAction } from "./action-toasts";
 import { FactoryDown } from "./factory-status";
 import { LoadError, SectionHeading } from "./shell";
 import { useT } from "./use-preferences";
@@ -349,10 +350,11 @@ const READY_FROM: FactoryState[] = ["blocked", "needs_info"];
 function SetAllReady({ state, items }: { state: FactoryState; items: BoardItem[] }) {
   const t = useT();
   const client = useQueryClient();
-  const runs = items.flatMap((i) => (i.run ? [i.run] : []));
+  const sendAction = useSendAction();
+  const runs = items.flatMap((i) => (i.run ? [{ run: i.run, ticket: i.ticket }] : []));
   const send = useMutation({
     mutationFn: async () => {
-      const answers = await Promise.all(runs.map((run) => api(`/api/runs/${encodeURIComponent(run)}/ready`, { method: "POST" }).catch(() => undefined)));
+      const answers = await Promise.all(runs.map(({ run, ticket }) => sendAction("ready", run, ticket).catch(() => undefined)));
       const failed = answers.filter((r) => !r?.ok).length;
       if (failed) throw new Error(t("{failed} of {total} could not be set to Ready. Open each run to see why.", { failed, total: runs.length }));
     },
@@ -385,9 +387,10 @@ function SetAllReady({ state, items }: { state: FactoryState; items: BoardItem[]
 function SetReady({ item: i }: { item: BoardItem }) {
   const t = useT();
   const client = useQueryClient();
+  const sendAction = useSendAction();
   const send = useMutation({
     mutationFn: async () => {
-      const r = await api(`/api/runs/${encodeURIComponent(i.run!)}/ready`, { method: "POST" });
+      const r = await sendAction("ready", i.run!, i.ticket);
       if (!r.ok) throw new Error(t("Could not set #{ticket} to Ready. Open the run to see why.", { ticket: i.ticket }));
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["board"] }),
