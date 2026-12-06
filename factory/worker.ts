@@ -291,7 +291,7 @@ export function nextId(runsDir = RUNS_DIR): string {
 
 // How long a ticket's last saved runs stay. Past it, a request on an old change or a resume finds no saved run,
 // says so on the ticket, and factory_ready starts the ticket again.
-export const KEEP_RUNS_DAYS = 30;
+export const KEEP_RUNS_DAYS = 5;
 
 // The runs a queued run names: it reads them when it starts.
 function queuedRuns(queueDir: string): Set<string> {

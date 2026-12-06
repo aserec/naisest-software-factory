@@ -55,6 +55,18 @@
   --radius-xl: 16px;
 }
 
+/* Type: one pixel above Tailwind's default size scale, so every step from text-xs to text-2xl
+   grows a little while the hierarchy holds. Line heights keep Tailwind's default ratios;
+   the leading-* utilities in the components pin their own and are untouched. */
+@theme {
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-base: 17px;
+  --text-lg: 19px;
+  --text-xl: 21px;
+  --text-2xl: 25px;
+}
+
 /* Light is the default. The inline script in layout.tsx sets data-theme on <html> before first paint. */
 :root {
   color-scheme: light;
