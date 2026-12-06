@@ -20,7 +20,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   const t = translator(lang);
   return (
     <main className="mx-auto mt-[14vh] max-w-sm rounded-xl border bg-background p-8 max-sm:mx-4">
-      <h1 className="flex items-center gap-2 text-[22px] leading-7 font-semibold">
+      <h1 className="flex items-center gap-2 text-[23px] leading-7 font-semibold">
         <Mark /> {t("Factory")}
       </h1>
       <p className="mt-2 text-muted-foreground">{t("Watch the runs, stop or restart them, and set the switches. Only people who can work on the factory's targets.")}</p>

@@ -48,36 +48,36 @@ colors:
 typography:
   headline:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "22px"
+    fontSize: "23px"
     fontWeight: 600
     lineHeight: "32px"
   stat:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "24px"
+    fontSize: "25px"
     fontWeight: 400
     lineHeight: "32px"
     fontFeature: "tnum"
   title:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "16px"
+    fontSize: "17px"
     fontWeight: 600
     lineHeight: "24px"
   body:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "14px"
+    fontSize: "15px"
     fontWeight: 400
-    lineHeight: "20px"
+    lineHeight: "21px"
     fontFeature: "tnum"
   label:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-    fontSize: "12px"
+    fontSize: "13px"
     fontWeight: 500
-    lineHeight: "16px"
+    lineHeight: "17px"
   mono:
     fontFamily: "IBM Plex Mono, ui-monospace, monospace"
-    fontSize: "12px"
+    fontSize: "13px"
     fontWeight: 400
-    lineHeight: "16px"
+    lineHeight: "17px"
 rounded:
   sm: "4px"
   md: "6px"

@@ -150,7 +150,7 @@ export function PageTitle({ title, children, actions }: { title: React.ReactNode
   return (
     <div className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-[22px] leading-8 font-semibold">{title}</h1>
+        <h1 className="text-[23px] leading-8 font-semibold">{title}</h1>
         {children && <p className="mt-1 text-muted-foreground">{children}</p>}
       </div>
       {actions}
