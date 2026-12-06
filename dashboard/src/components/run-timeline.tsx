@@ -289,7 +289,7 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   // its line ends at the last event, and the wait counts apart, so Time stays the factory's own time.
   const now = new Date(nowMs);
   const view = runView({ events: data, limits, now, fallback: state });
-  // A green gate that GitHub then rate-limited is waiting for a person. The board often has no factory column by then.
+  // A green gate that the code host then rate-limited is waiting for a person. The board often has no factory column by then.
   const shown = state ?? (needsApprovalAfterGreenGate(data) ? "needs_approval" : undefined);
   const { paused } = view;
   const over = paused || view.ended;

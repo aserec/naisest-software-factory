@@ -24,7 +24,7 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
   const item = first && (await getBoard().board().catch(() => [])).find((i) => i.target === first.target && i.ticket === first.ticket);
   // The board's state belongs to the work item's newest run; an earlier run shows how it ended.
   const newest = runs[0]?.run === run;
-  // A green gate that a GitHub rate limit then marked blocked. The card is often already off the factory columns.
+  // A green gate that the code host's rate limit then marked blocked. The card is often already off the factory columns.
   const recovered = first && needsApprovalAfterGreenGate(getDb().events({ run, limit: 5000 }).events) ? "needs_approval" : undefined;
   const badge = item?.state ?? recovered;
   const shown = newest ? badge : undefined;
