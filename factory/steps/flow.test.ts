@@ -500,6 +500,32 @@ test("runStep waits and tries a step again after a network error, then waits for
   await expect(runStep("verify", async () => Promise.reject(clone), { dir: tmp(), make: () => t.ctx })).rejects.toThrow("RPC failed");
   expect(t.states.at(-1)).toBe("blocked");
 });
+test("a GitHub rate limit waits and tries the step again, then stays waiting instead of blocking", async () => {
+  const limit = new Error('GitHub POST /repos/acme/app/issues/128/labels failed with status 403: {"message":"API rate limit exceeded for user ID 1."}');
+  const w = fakeWorld();
+  w.ci.vars.ticket = "8";
+  const waits: string[] = [];
+  w.ctx.sleep = async (ms) => void waits.push(`${w.states[0]} ${ms}`);
+  let runs = 0;
+  await runStep("prepare-patch", async () => (++runs < 2 ? Promise.reject(limit) : NEXT), { dir: tmp(), make: () => w.ctx });
+  expect(runs).toBe(2);
+  expect(waits).toEqual(["waiting 600000"]);
+  expect(w.states).toEqual(["running"]);
+  expect(w.states).not.toContain("blocked");
+  expect(w.workItemComments.at(-1)).toContain("Waiting for GitHub");
+  const write = new Error("GitHub POST /repos/acme/app/issues/128/comments failed with status 403: You have exceeded a secondary rate limit.");
+  const graphql = new Error("GitHub GraphQL failed: API rate limit already exceeded for user ID 1.");
+  const v = fakeWorld();
+  v.ci.vars.ticket = "8";
+  runs = 0;
+  const dir = tmp();
+  await runStep("prepare-patch", async () => Promise.reject(runs++ % 2 === 0 ? write : graphql), { dir, make: () => v.ctx });
+  expect(runs).toBe(6);
+  expect(v.states.at(-1)).toBe("waiting");
+  expect(v.states).not.toContain("blocked");
+  expect(readFileSync(join(dir, "stop"), "utf8")).toBe("prepare-patch");
+  expect(await resumeWaiting(v.ctx)).toEqual(["8"]);
+});
 test("a network error that also breaks the waiting comment and label still waits and runs the step again", async () => {
   const w = fakeWorld();
   w.ci.vars.ticket = "8";

@@ -275,6 +275,8 @@ function copyOutput(ctx: StepContext): () => string {
 const TRANSIENT = /status 5\d\d|fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN/;
 // A step that lost its connection (git over HTTP, a fetch) waits and runs again before it blocks the ticket.
 const NETWORK = /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|RPC failed|early EOF|remote end hung up|Could not resolve host|Connection (timed out|reset|refused)|Operation timed out/i;
+// GitHub's own client already waits out a short limit. A limit it gives up on (a long reset, a write limit) waits here.
+const GITHUB_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
 export const NETWORK_TRIES = 5;
 export const NETWORK_WAIT_MS = 10 * 60_000;
 export const JEV_WAIT_MS = 5 * 60_000;
@@ -283,10 +285,11 @@ export const JEV_WAIT_MS = 5 * 60_000;
 function retryWait(e: unknown, name: string): { ms: number; title: string; why: string } | undefined {
   const t = errText(e);
   if (JEV_BUSY.test(t)) return { ms: JEV_WAIT_MS, title: "Waiting for Jev", why: `Jev refused the \`${name}\` step's call: it is over its usage limit or down.` };
+  if (GITHUB_LIMIT.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for GitHub", why: `GitHub refused the \`${name}\` step: it is over a rate limit.` };
   if (NETWORK.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for the network", why: `The \`${name}\` step lost its connection.` };
 }
 
-// Runs the step again after a network error or a Jev usage limit, up to NETWORK_TRIES more times. The ticket shows waiting meanwhile,
+// Runs the step again after a network error, a GitHub rate limit or a Jev usage limit, up to NETWORK_TRIES more times. The ticket shows waiting meanwhile,
 // and stays waiting for the hourly retry after the last try when the step can continue.
 // ponytail: the job holds its slot for the whole wait; a worker that dies mid-wait leaves the ticket waiting for a person.
 async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepContext) => Promise<StepOutcome>): Promise<StepOutcome> {
