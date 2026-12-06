@@ -83,10 +83,10 @@ test("a limit result carries the round it stopped in", async () => {
   const d = fakeDeps({ reviews: [[B]], fixResult: { limitHit: true, ok: false } });
   expect(await codeReviewLoop(d, 3, 2)).toMatchObject({ kind: "limit", rounds: 2 });
 });
-test("a fix that leaves the diff the same is asked again, and blocks after the third unchanged fix", async () => {
+test("a fix that leaves the diff the same is asked again, and blocks after the second unchanged fix", async () => {
   const deps = { ...fakeDeps({ reviews: [[B]], fixResult: { text: "the sandbox denied uv run python" } }), diff: async () => "same" };
-  expect(await codeReviewLoop(deps)).toEqual({ kind: "blocked", rounds: 1, open: ["bug", "The author changed no code after 3 asks. Its last answer: the sandbox denied uv run python"] });
-  expect(deps.fixCalls).toHaveLength(3);
+  expect(await codeReviewLoop(deps)).toEqual({ kind: "blocked", rounds: 1, open: ["bug", "The author changed no code after 2 asks. Its last answer: the sandbox denied uv run python"] });
+  expect(deps.fixCalls).toHaveLength(2);
   expect(deps.fixCalls[1]).toContain("Your last fix changed no code. Its answer: the sandbox denied uv run python");
 });
 test("an unchanged fix followed by a change goes back to the review", async () => {

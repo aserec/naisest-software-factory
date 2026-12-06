@@ -20,7 +20,7 @@ import { LANGUAGES, MAX_FIELD, OFF_UNTIL_SET, type ControlRequest, type TargetSe
 import { DEFAULT_THRESHOLDS, checkThresholds, type Thresholds } from "../thresholds";
 import type { HarnessName } from "../harnesses";
 import type { FactoryCommands, RoleChoice, Router, RouterRow, SeamsConfig, Target } from "../types";
-import { applyOutcome, block, closedByPerson, CONTINUABLE, doneBeforeResume, networkWaiting, type Closed } from "./run";
+import { applyOutcome, block, closedByPerson, doneBeforeResume, type Closed } from "./run";
 import { withStep, type EndKind } from "./with-step";
 
 export interface StepContext {
@@ -99,6 +99,9 @@ export const modelRow = (ctx: StepContext): RouterRow => need(facts(ctx).row, "t
 // because node_modules is not kept between jobs.
 export async function install(ctx: StepContext, commands: FactoryCommands = need(facts(ctx).commands, ".factory.yml commands")): Promise<StepOutcome | undefined> {
   const r = await ctx.repo.run(commands.install);
+  // A download that lost its connection throws, so withNetworkRetry waits and runs the step again. The match goes first: errText cuts the message.
+  const lost = r.ok ? null : NETWORK.exec(r.output);
+  if (lost) throw new Error(`The install command failed with a network error: ${lost[0]}\n${r.output.slice(-1500)}`);
   if (!r.ok) return block(`The install command failed:\n${r.output.slice(-2000)}`);
   return undefined;
 }
@@ -204,7 +207,7 @@ export async function fix(ctx: StepContext, feedback: string): Promise<HarnessRe
   if (!resume) throw new Error("The run record has no author session to fix");
   const preview = !!f.commands?.preview;
   writeShooter(ctx.dir, f.commands);
-  const job = { tools: "code" as const, resume, prompt: `${prompt("fix")}${localSection(await ctx.repo.readBase(localPath("author")))}\n\n${rootLine(ctx.dir)}\n\n<feedback>\n${feedback}\n</feedback>`, cwd: ctx.dir, maxTurns: 30, commands: agentCommands(f.commands), ...(preview && { preview }) };
+  const job = { tools: "code" as const, resume, prompt: `${prompt("fix")}${localSection(await ctx.repo.readBase(localPath("author")))}\n\n${rootLine(ctx.dir)}\n\n<feedback>\n${feedback}\n</feedback>`, cwd: ctx.dir, maxTurns: 50, commands: agentCommands(f.commands), ...(preview && { preview }) };
   // Each fix is its own "patch" step on the dashboard, inside the review or gate step that asked for it.
   // Its tool calls and usage go to the patch step.
   return withStep(ctx, "patch", () => agent(ctx, "author", modelRow(ctx).author, job), {
@@ -273,11 +276,11 @@ function copyOutput(ctx: StepContext): () => string {
 }
 
 const TRANSIENT = /status 5\d\d|fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN/;
-// A step that lost its connection (git over HTTP, a fetch) waits and runs again before it blocks the ticket.
-const NETWORK = /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|RPC failed|early EOF|remote end hung up|Could not resolve host|Connection (timed out|reset|refused)|Operation timed out/i;
+// A step that lost its connection (git over HTTP, a fetch, a request that timed out, a download in install) waits and runs again before it blocks the ticket.
+const NETWORK = /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|RPC failed|early EOF|remote end hung up|Could not resolve host|Connection (timed out|reset|refused)|Operation timed out|aborted due to timeout|tunnel error|error sending request|Download failure/i;
 // GitHub's own client already waits out a short limit. A limit it gives up on (a long reset, a write limit) waits here.
 const GITHUB_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
-export const NETWORK_TRIES = 5;
+export const NETWORK_TRIES = 10;
 export const NETWORK_WAIT_MS = 10 * 60_000;
 export const JEV_WAIT_MS = 5 * 60_000;
 
@@ -290,7 +293,7 @@ function retryWait(e: unknown, name: string): { ms: number; title: string; why: 
 }
 
 // Runs the step again after a network error, a GitHub rate limit or a Jev usage limit, up to NETWORK_TRIES more times. The ticket shows waiting meanwhile,
-// and stays waiting for the hourly retry after the last try when the step can continue.
+// and the error blocks it after the last try.
 // ponytail: the job holds its slot for the whole wait; a worker that dies mid-wait leaves the ticket waiting for a person.
 async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepContext) => Promise<StepOutcome>): Promise<StepOutcome> {
   for (let attempt = 1; ; attempt++) {
@@ -300,12 +303,7 @@ async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepC
       const ref = ctx.ci.vars.ticket ?? facts(ctx).ticket;
       const wait = retryWait(e, name);
       if (!ref || !wait) throw e;
-      // Out of tries: a step the hourly retry can run again waits for it. Any other step blocks.
-      if (attempt > NETWORK_TRIES) {
-        if (!CONTINUABLE.includes(name)) throw e;
-        console.error(`The \`${name}\` step waits for the hourly retry after ${NETWORK_TRIES} tries: ${errText(e)}`);
-        return networkWaiting(name as PausableStep, facts(ctx).session);
-      }
+      if (attempt > NETWORK_TRIES) throw e;
       const text = md("⏳", wait.title, `${wait.why} The factory tries it again in ${wait.ms / 60_000} minutes (try ${attempt} of ${NETWORK_TRIES}).`, `\`\`\`\n${errText(e, 500)}\n\`\`\``);
       // The same outage can break these writes too: the wait and the next try still happen.
       const quiet = (p: Promise<void>) => p.catch((err) => console.error(`While waiting: ${errText(err)}`));

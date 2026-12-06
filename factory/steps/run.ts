@@ -96,8 +96,6 @@ export { STEPS };
 // Plain strings: callers ask with CI job names, which are not all run steps.
 export const BUILD_STEPS: readonly string[] = STEPS.slice(0, STEPS.indexOf("apply"));
 export const FINISH_STEPS: readonly string[] = STEPS.slice(STEPS.indexOf("apply"));
-// The jobs the hourly retry can run again after a network outage (withNetworkRetry). Any other job blocks.
-export const CONTINUABLE = BUILD_STEPS.slice(2);
 const CODE_STEPS: readonly string[] = STEPS.slice(STEPS.indexOf("prepare-patch"));
 
 // A resumed run skips the build jobs that finished before the one it continues at.
@@ -111,8 +109,6 @@ export function doneBeforeResume(ctx: StepContext, name: string): boolean {
 export const block = (reason: string): StepOutcome => ({ kind: "blocked", reason });
 // The agent hit a usage limit: keep the session so a later run can resume it.
 export const waiting = (step: PausableStep, session: string, commands?: FactoryCommands): StepOutcome => ({ kind: "waiting", step, session, commands });
-// The network stayed down through every try: the hourly retry runs the step again, with the run's newest session.
-export const networkWaiting = (step: PausableStep, session?: string): StepOutcome => ({ kind: "waiting", step, session, network: true });
 // A person (`@factory stop`) or a dashboard switch stopped the run.
 export const stopped = (step: PausableStep, o: { session?: string; reason: string; change?: ChangeRef; commands?: FactoryCommands }): StepOutcome => ({ kind: "stopped", step, ...o });
 

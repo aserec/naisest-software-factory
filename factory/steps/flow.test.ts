@@ -471,7 +471,7 @@ test("runStep blocks the work item on an unexpected error and still fails the jo
   expect(w.workItemComments.at(-1)).toContain("reviewer crashed");
   expect(existsSync(join(dir, "record.json"))).toBe(true);
 });
-test("runStep waits and tries a step again after a network error, then waits for the hourly retry after the last try", async () => {
+test("runStep waits and tries a step again after a network error, and blocks after the tenth try", async () => {
   const clone = new Error("git clone failed: error: RPC failed; curl 56 Recv failure: Connection reset by peer");
   const w = fakeWorld();
   w.ci.vars.ticket = "8";
@@ -482,25 +482,28 @@ test("runStep waits and tries a step again after a network error, then waits for
   expect(runs).toBe(3);
   expect(waits).toEqual(["waiting 600000", "waiting 600000"]);
   expect(w.states).toEqual(["running"]);
-  expect(w.workItemComments.at(-1)).toContain("try 2 of 5");
+  expect(w.workItemComments.at(-1)).toContain("try 2 of 10");
   const v = fakeWorld();
   v.ci.vars.ticket = "8";
+  const vWaits: string[] = [];
+  v.ctx.sleep = async (ms) => void vWaits.push(`${v.states[0]} ${ms}`);
   runs = 0;
-  const dir = tmp();
-  await runStep("prepare-patch", async () => (runs++, Promise.reject(clone)), { dir, make: () => v.ctx });
-  expect(runs).toBe(6);
-  expect(v.states.at(-1)).toBe("waiting");
-  expect(v.states).not.toContain("blocked");
-  expect(readFileSync(join(dir, "stop"), "utf8")).toBe("prepare-patch");
-  expect(runFacts(v.ctx.record).paused).toMatchObject({ step: "prepare-patch", network: true });
-  expect(await resumeWaiting(v.ctx)).toEqual(["8"]); // its newest note is the waiting-run note, not the network one
-  // A step the hourly retry cannot continue still blocks.
-  const t = fakeWorld();
-  t.ci.vars.ticket = "8";
-  await expect(runStep("verify", async () => Promise.reject(clone), { dir: tmp(), make: () => t.ctx })).rejects.toThrow("RPC failed");
-  expect(t.states.at(-1)).toBe("blocked");
+  await expect(runStep("prepare-patch", async () => (runs++, Promise.reject(clone)), { dir: tmp(), make: () => v.ctx })).rejects.toThrow("RPC failed");
+  expect(runs).toBe(11);
+  expect(vWaits).toEqual(Array(10).fill("waiting 600000"));
+  expect(v.states.at(-1)).toBe("blocked");
 });
-test("a GitHub rate limit waits and tries the step again, then stays waiting instead of blocking", async () => {
+test("a request that GitHub lets time out waits and tries the step again instead of blocking", async () => {
+  const timeout = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  const w = fakeWorld();
+  w.ci.vars.ticket = "8";
+  let runs = 0;
+  await runStep("event", async () => (++runs < 2 ? Promise.reject(timeout) : NEXT), { dir: tmp(), make: () => w.ctx });
+  expect(runs).toBe(2);
+  expect(w.states).not.toContain("blocked");
+  expect(w.workItemComments.at(-1)).toContain("Waiting for the network");
+});
+test("a GitHub rate limit waits and tries the step again, and blocks after the tenth try", async () => {
   const limit = new Error('GitHub POST /repos/acme/app/issues/128/labels failed with status 403: {"message":"API rate limit exceeded for user ID 1."}');
   const w = fakeWorld();
   w.ci.vars.ticket = "8";
@@ -511,20 +514,15 @@ test("a GitHub rate limit waits and tries the step again, then stays waiting ins
   expect(runs).toBe(2);
   expect(waits).toEqual(["waiting 600000"]);
   expect(w.states).toEqual(["running"]);
-  expect(w.states).not.toContain("blocked");
   expect(w.workItemComments.at(-1)).toContain("Waiting for GitHub");
   const write = new Error("GitHub POST /repos/acme/app/issues/128/comments failed with status 403: You have exceeded a secondary rate limit.");
   const graphql = new Error("GitHub GraphQL failed: API rate limit already exceeded for user ID 1.");
   const v = fakeWorld();
   v.ci.vars.ticket = "8";
   runs = 0;
-  const dir = tmp();
-  await runStep("prepare-patch", async () => Promise.reject(runs++ % 2 === 0 ? write : graphql), { dir, make: () => v.ctx });
-  expect(runs).toBe(6);
-  expect(v.states.at(-1)).toBe("waiting");
-  expect(v.states).not.toContain("blocked");
-  expect(readFileSync(join(dir, "stop"), "utf8")).toBe("prepare-patch");
-  expect(await resumeWaiting(v.ctx)).toEqual(["8"]);
+  await expect(runStep("prepare-patch", async () => Promise.reject(runs++ % 2 === 0 ? write : graphql), { dir: tmp(), make: () => v.ctx })).rejects.toThrow("rate limit");
+  expect(runs).toBe(11);
+  expect(v.states.at(-1)).toBe("blocked");
 });
 test("a network error that also breaks the waiting comment and label still waits and runs the step again", async () => {
   const w = fakeWorld();
@@ -706,21 +704,53 @@ const resumeWorld = async (o: Parameters<typeof fakeWorld>[0], first: Pick<Retur
   await w.ci.start({ kind: "build", ticket: "8", buildRun: "1" });
   return w;
 };
-test("a gate that never gets its network back waits, and the hourly retry continues the run at the gate", async () => {
+test("a gate that never gets its network back blocks after the tenth try", async () => {
   const first = fakeWorld({ jev1: { risk: "trivial" } });
   first.ci.vars.ticket = "8";
   first.ci.vars.run = "1";
   first.ctx.repo.commitAndPush = () => Promise.reject(new TypeError("fetch failed"));
-  await runBuildJobs(first);
-  expect(first.states.at(-1)).toBe("waiting");
-  expect(first.states).not.toContain("blocked");
-  expect(first.workItemComments.at(-1)).toContain("lost its connection on every try");
-  const w = await resumeWorld({ jev1: { risk: "trivial" } }, first);
-  await drain(w, "build");
-  expect(w.record.steps.filter((s) => s.step === "triage")).toHaveLength(1);
-  expect(w.record.steps.filter((s) => s.step === "prepare-patch")).toHaveLength(1); // the patch is not made again
-  expect(w.finishTriggered).toBe(true);
-  expect(w.states).toEqual(["running"]);
+  await runBuildJobs(first).catch(() => {});
+  expect(first.states.at(-1)).toBe("blocked");
+  expect(first.workItemComments.join("\n")).toContain("try 10 of 10");
+});
+test("an install that loses its connection waits and tries again instead of blocking", async () => {
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  let installs = 0;
+  const run = w.ctx.repo.run;
+  w.ci.vars.ticket = "8";
+  w.ci.vars.run = "1";
+  w.ctx.repo.run = async (cmd) => (cmd.startsWith("pnpm install") && ++installs === 1 ? { ok: false, output: "error: Failed to fetch: https://pypi.org/simple/hatchling/\n  cause: client error (Connect)\n  cause: tunnel error: unsuccessful" } : run(cmd));
+  await runBuildJobs(w);
+  expect(installs).toBeGreaterThan(1);
+  expect(w.states).not.toContain("blocked");
+  expect(w.workItemComments.join("\n")).toContain("Waiting for the network");
+});
+test("an install that fails for another reason still blocks", async () => {
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  const run = w.ctx.repo.run;
+  w.ctx.repo.run = async (cmd) => (cmd.startsWith("pnpm install") ? { ok: false, output: "ERR_PNPM_OUTDATED_LOCKFILE lockfile does not match package.json" } : run(cmd));
+  await runBuildPipeline(w);
+  expect(w.states.at(-1)).toBe("blocked");
+  expect(w.workItemComments.at(-1)).toContain("The install command failed");
+});
+test("an author that changes no code is asked once more, and the run goes on when the second answer changes it", async () => {
+  const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, diffText: "" }));
+  expect(w.claudeRuns[1]).toMatchObject({ resume: "sess-1" });
+  expect(w.claudeRuns[1].prompt).toContain("changed no code");
+  expect(w.states).not.toContain("blocked");
+});
+test("an author that changes no code twice blocks the ticket with its answer", async () => {
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  w.ctx.repo.diff = async () => ({ text: "", numstat: "" });
+  await runBuildPipeline(w);
+  expect(w.claudeRuns).toHaveLength(2);
+  expect(w.reviewsRun).toBe(0);
+  expect(w.states.at(-1)).toBe("blocked");
+  expect(w.workItemComments.at(-1)).toContain("The author changed no code after 2 asks. Its last answer: 1. Which list?");
+});
+test("a fix round gives the author 50 turns", async () => {
+  const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[{ blocking: true, text: "bug" }], []] }));
+  expect(w.claudeRuns.find((j) => j.resume)).toMatchObject({ maxTurns: 50 });
 });
 test("a resume runs the .factory.yml commands read before the agent ran, not the restored clone's", async () => {
   const first = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, prepare: "limit" }));

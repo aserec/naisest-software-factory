@@ -17,8 +17,8 @@ export type LoopResult =
   | { kind: "blocked"; rounds: number; open: string[] }
   | { kind: "limit" | "stopped"; rounds: number; sessionId: string }; // rounds: the round the limit or the stop came in
 
-// The first fix that changes nothing, plus two more asks.
-export const MAX_UNCHANGED = 3;
+// The first fix that changes nothing, plus one more ask.
+export const MAX_UNCHANGED = 2;
 
 // Runs fix on the open problems. Returns a final result if the loop must stop, otherwise undefined.
 // A failed fix keeps the problems in the result, so the person sees what the author was asked to fix.
