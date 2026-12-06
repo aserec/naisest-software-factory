@@ -85,12 +85,14 @@ export function RiskPills({ risk, mergeRisk, mergeRiskMax: max = DIFF_RISK_MAX }
   );
 }
 
-// Ongoing tab: one kanban in flow order. The last column holds every state that waits for a person, one group per state.
+// Ongoing tab: one kanban in flow order. In progress keeps running cards and a Waiting group.
+// The last column holds every state that waits for a person, one group per state.
 export const WAITING: FactoryState[] = ["needs_approval", "needs_info", "blocked", "stopped"];
-const COLUMNS: [string, FactoryState[]][] = [
-  ["Ready", ["ready"]],
-  ["In progress", ["running", "waiting"]],
-  ["Waiting on you", WAITING],
+// Name, states drawn as cards, states drawn as a group inside the column.
+const COLUMNS: [string, FactoryState[], FactoryState[]][] = [
+  ["Ready", ["ready"], []],
+  ["In progress", ["running"], ["waiting"]],
+  ["Waiting on you", [], WAITING],
 ];
 // Finished tab: done, and work items a person closed in the tracker before they were done.
 const finished = (i: BoardItem) => i.state === "done" || !!i.closed;
@@ -298,7 +300,6 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
       <Clock item={i} now={now} />
       <div className="flex flex-wrap gap-1.5 empty:hidden">
         <OwnerBadge mine={i.mine} owner={i.owner} />
-        {i.state === "waiting" && <Badge variant="warning">{t(STATE.waiting)}</Badge>}
         {i.stuck && <Badge variant="destructive">{t("Stuck")}</Badge>}
         <ConflictsBadge conflicts={i.conflicts} />
         {i.state === "ready" && <BlockedByBadge blockedBy={i.blockedBy} />}
@@ -412,6 +413,44 @@ function SetReady({ item: i }: { item: BoardItem }) {
   );
 }
 
+// Each group is a box in its state's colour inside the column, with a small capitals label, so it never reads as a column title.
+function StateGroups({ states, items, now, closed, onToggle }: { states: FactoryState[]; items: BoardItem[]; now: number; closed: FactoryState[]; onToggle: (s: FactoryState) => void }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-2">
+      {states.map((s) => {
+        const cards = items.filter((i) => i.state === s && !finished(i));
+        // An empty group has nothing to open or set to Ready: only its name and its 0.
+        const open = cards.length > 0 && !closed.includes(s);
+        const label = (
+          <>
+            {t(STATE[s])} <span className="font-normal">{cards.length}</span>
+          </>
+        );
+        return (
+          <section key={s} className={cn("rounded-lg border p-2", GROUP_TONE[STATE_TONE[s]])}>
+            <div className={cn("flex flex-wrap items-center gap-1", open && "mb-2")}>
+              <h3 className={cn("flex-1 text-xs font-medium tracking-wide uppercase", TONE_INK[STATE_TONE[s]])}>
+                {cards.length ? (
+                  <button type="button" aria-expanded={open} onClick={() => onToggle(s)} className="flex w-full items-center gap-1.5 rounded px-1 text-left uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
+                    {label}
+                  </button>
+                ) : (
+                  // pl-6 lines the name up with the names after a chevron (px-1, the 3.5 chevron and its gap).
+                  <span className="block pl-6">{label}</span>
+                )}
+              </h3>
+              {cards.length > 0 && READY_FROM.includes(s) && <SetAllReady state={s} items={cards} />}
+            </div>
+            {open && <Cards items={cards} now={now} />}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 // Every column and every group keeps its place, an empty one with its 0, so nothing moves.
 function Kanban({ items, now }: { items: BoardItem[]; now: number }) {
   const t = useT();
@@ -422,47 +461,15 @@ function Kanban({ items, now }: { items: BoardItem[]; now: number }) {
   return (
     <LayoutGroup>
       <div className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {COLUMNS.map(([name, states]) => (
+        {COLUMNS.map(([name, cardStates, groupStates]) => (
           <section key={name} className="flex min-h-24 flex-col rounded-xl bg-raised/40 p-2">
             <h2 className="mb-2 px-1 font-semibold">
-              {t(name)} <span className="font-normal text-muted-foreground">{of(states).length}</span>
+              {t(name)} <span className="font-normal text-muted-foreground">{of([...cardStates, ...groupStates]).length}</span>
             </h2>
-            {states !== WAITING ? (
-              <Cards items={of(states)} now={now} />
-            ) : (
-              // Each group is a box in its state's colour inside the column, with a small capitals label, so it never reads as a column title.
-              <div className="flex flex-col gap-2">
-                {states.map((s) => {
-                  const cards = of([s]);
-                  // An empty group has nothing to open or set to Ready: only its name and its 0.
-                  const open = cards.length > 0 && !closed.includes(s);
-                  const label = (
-                    <>
-                      {t(STATE[s])} <span className="font-normal">{cards.length}</span>
-                    </>
-                  );
-                  return (
-                    <section key={s} className={cn("rounded-lg border p-2", GROUP_TONE[STATE_TONE[s]])}>
-                      <div className={cn("flex flex-wrap items-center gap-1", open && "mb-2")}>
-                        <h3 className={cn("flex-1 text-xs font-medium tracking-wide uppercase", TONE_INK[STATE_TONE[s]])}>
-                          {cards.length ? (
-                            <button type="button" aria-expanded={open} onClick={() => toggle(s)} className="flex w-full items-center gap-1.5 rounded px-1 text-left uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                              <ChevronDown aria-hidden className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
-                              {label}
-                            </button>
-                          ) : (
-                            // pl-6 lines the name up with the names after a chevron (px-1, the 3.5 chevron and its gap).
-                            <span className="block pl-6">{label}</span>
-                          )}
-                        </h3>
-                        {cards.length > 0 && READY_FROM.includes(s) && <SetAllReady state={s} items={cards} />}
-                      </div>
-                      {open && <Cards items={cards} now={now} />}
-                    </section>
-                  );
-                })}
-              </div>
-            )}
+            <div className="flex flex-col gap-2">
+              {cardStates.length > 0 && <Cards items={of(cardStates)} now={now} />}
+              {groupStates.length > 0 && <StateGroups states={groupStates} items={items} now={now} closed={closed} onToggle={toggle} />}
+            </div>
           </section>
         ))}
       </div>

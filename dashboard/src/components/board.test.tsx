@@ -19,7 +19,7 @@ test("renders a section per label, empty ones with 0, and a Stuck badge", async 
   renderWithQuery(<Board />);
   expect(await screen.findByText("Fix login")).toBeTruthy();
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Ready 0", "In progress 1", "Waiting on you 0"]);
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Needs approval 0", "Needs info 0", "Blocked 0", "Stopped 0"]);
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Waiting 0", "Needs approval 0", "Needs info 0", "Blocked 0", "Stopped 0"]);
   expect(screen.queryByText(/are empty/)).toBeNull();
   expect(screen.getAllByText("Stuck")).toHaveLength(1);
   expect(screen.getByText("$1.50")).toBeTruthy();
@@ -193,16 +193,19 @@ test("every column and every waiting group keeps its section, an empty one with 
   vi.stubGlobal("fetch", vi.fn(async () => json([])));
   renderWithQuery(<Board />);
   for (const name of ["Ready", "In progress", "Waiting on you"]) expect((await screen.findByRole("heading", { name: `${name} 0` })).tagName).toBe("H2");
-  for (const name of ["Needs approval", "Needs info", "Blocked", "Stopped"]) expect(screen.getByRole("heading", { name: `${name} 0` }).tagName).toBe("H3");
+  for (const name of ["Waiting", "Needs approval", "Needs info", "Blocked", "Stopped"]) expect(screen.getByRole("heading", { name: `${name} 0` }).tagName).toBe("H3");
 });
 
-test("In progress holds running and waiting cards, and only the waiting one says Waiting; each person state has its own group", async () => {
+test("In progress holds running cards and a Waiting group; the waiting card has no Waiting badge", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([item({}), item({ ticket: "8", title: "Paused on limit", state: "waiting" }), item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
   renderWithQuery(<Board />);
   await screen.findByText("Paused on limit");
   const section = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
   expect(section("In progress 2").getByText("Fix login")).toBeTruthy();
-  expect(section("In progress 2").getAllByText("Waiting").map((b) => b.closest("li")!.textContent)).toEqual([expect.stringContaining("Paused on limit")]);
+  const waiting = section("Waiting 1");
+  expect(waiting.getByRole("heading", { name: "Waiting 1" }).tagName).toBe("H3");
+  expect(waiting.getByText("Paused on limit")).toBeTruthy();
+  expect(within(waiting.getByText("Paused on limit").closest("li")!).queryByText("Waiting")).toBeNull();
   expect(section("Needs info 1").getByText("Unclear")).toBeTruthy();
 });
 
