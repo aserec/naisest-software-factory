@@ -1,4 +1,4 @@
-import { STATES, type ControlRequest, type FactoryState, type RunEvent } from "software-factory/run-events";
+import { eventsOfType, STATES, type ControlRequest, type FactoryState, type RunEvent } from "software-factory/run-events";
 
 // The one place that reads a run's state: what it is in, what a person may do, and whether it is stuck.
 // Pure, so the server (db.request, the routes) and the run page read the same answer.
@@ -92,4 +92,18 @@ export function runView({ events, requests = [], newer = false, limits = {}, now
     return !why;
   });
   return { state, ended, paused, stuck, lastStep, cancelled, restarted, pending, actions, refusals };
+}
+
+// GitHub's message when a call is refused for the budget. The same words as the factory's retry.
+const RATE_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
+
+// The gate's checks passed, and the run was then marked blocked only because GitHub was over its rate limit.
+// The code is on the branch. The run waits for a person, it is not blocked.
+export function needsApprovalAfterGreenGate(events: readonly RunEvent[]): boolean {
+  const end = eventsOfType(events, "run_end").at(-1);
+  if (end?.data.outcome !== "blocked" || !RATE_LIMIT.test(end.data.reason ?? "")) return false;
+  const started = events.filter((e) => e.type === "step_start" && e.step === "precommit-gate").at(-1);
+  if (!started) return false;
+  const checks = eventsOfType(events, "gate_check").filter((e) => e.at >= started.at && e.at <= end.at);
+  return checks.length > 0 && checks.every((e) => e.data.exitCode === 0);
 }

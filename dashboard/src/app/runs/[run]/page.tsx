@@ -7,6 +7,7 @@ import { ConflictsBadge } from "@/components/board";
 import { MERGE_EVENTS } from "@/components/merge-problems";
 import { STATE, STATE_TONE } from "@/lib/state";
 import { codeHostName, fileLinkOf, getBoard, trackerOf } from "@/server/compose";
+import { needsApprovalAfterGreenGate } from "@/server/run-view";
 import { readTargets } from "@/server/targets";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,10 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
   const item = first && (await getBoard().board().catch(() => [])).find((i) => i.target === first.target && i.ticket === first.ticket);
   // The board's state belongs to the work item's newest run; an earlier run shows how it ended.
   const newest = runs[0]?.run === run;
+  // A green gate that a GitHub rate limit then marked blocked. The card is often already off the factory columns.
+  const recovered = first && needsApprovalAfterGreenGate(getDb().events({ run, limit: 5000 }).events) ? "needs_approval" : undefined;
+  const badge = item?.state ?? recovered;
+  const shown = newest ? badge : undefined;
   const changeUrl = summary?.changeUrl;
   // Review findings link their file into the change's diff once the change exists.
   const fileLink = target && summary?.changeUrl ? fileLinkOf(target, summary.changeUrl) : undefined;
@@ -37,15 +42,15 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
         title={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {item?.title ?? (first ? `${first.target} #${first.ticket}` : <Tr text="Run {id}" values={{ id: run }} />)}
-            {/* The ticket's board column now; absent when the board did not load. */}
-            {item?.state && <Badge variant={STATE_TONE[item.state]}><Tr text={STATE[item.state]} /></Badge>}
+            {/* The ticket's factory column, or Needs approval when a green gate was only rate-limited. */}
+            {badge && <Badge variant={STATE_TONE[badge]}><Tr text={STATE[badge]} /></Badge>}
             <ConflictsBadge conflicts={summary?.conflicts} />
           </span>
         }
         actions={
           // basis-full: the buttons always take their own line under the title, whatever fits beside it.
           <div className="flex basis-full flex-wrap items-center gap-2">
-            <RunLinks changeUrl={changeUrl} approving={item?.state === "needs_approval"} codeHost={target && codeHostName(target)} ticketUrl={ticketUrl || undefined} tracker={tracker?.name} boardUrl={item?.boardUrl} />
+            <RunLinks changeUrl={changeUrl} approving={badge === "needs_approval"} codeHost={target && codeHostName(target)} ticketUrl={ticketUrl || undefined} tracker={tracker?.name} boardUrl={item?.boardUrl} />
             <RunControls run={run} />
           </div>
         }
@@ -60,7 +65,7 @@ export default async function RunPage({ params }: { params: Promise<{ run: strin
         )}
         <span className="font-mono">{run}</span>
       </PageTitle>
-      <RunTimeline run={run} limits={target?.stuckMinutes} risk={{ risk: item?.risk, mergeRisk: summary?.mergeRisk, mergeRiskMax: summary?.mergeRiskMax }} state={newest ? item?.state : undefined} fileLink={fileLink} earlier={runs.filter((r) => r.run !== run)} changes={changes} merge={{ item, events: first ? getDb().itemEvents(first, [...MERGE_EVENTS]) : [] }} />
+      <RunTimeline run={run} limits={target?.stuckMinutes} risk={{ risk: item?.risk, mergeRisk: summary?.mergeRisk, mergeRiskMax: summary?.mergeRiskMax }} state={shown} fileLink={fileLink} earlier={runs.filter((r) => r.run !== run)} changes={changes} merge={{ item, events: first ? getDb().itemEvents(first, [...MERGE_EVENTS]) : [] }} />
     </main>
   );
 }

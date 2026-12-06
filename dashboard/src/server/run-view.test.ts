@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ControlRequest, RunEvent } from "software-factory/run-events";
-import { runView, type RunViewInput } from "./run-view";
+import { needsApprovalAfterGreenGate, runView, type RunViewInput } from "./run-view";
 
 const now = new Date("2026-11-05T12:00:00Z");
 const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
@@ -92,6 +92,17 @@ describe("stuck", () => {
     const events = [step(130, { step: "precommit-gate" }), ev("step_start", {}, { step: "code-review", at: ago(10) }), ev("step_end", { outcome: "next" }, { step: "code-review", at: ago(5) })];
     expect(view({ events, limits: { "precommit-gate": 120 } })).toMatchObject({ lastStep: { step: "precommit-gate", ended: false }, stuck: false });
     expect(view({ events, limits: { "precommit-gate": 4 } }).stuck).toBe(true);
+  });
+
+  it("a green gate that a rate limit then blocked waits for a person; a failed check stays blocked", () => {
+    const reason = 'GitHub GET /repos/acme/app/pulls failed with status 403: {"message":"API rate limit exceeded for user ID 1."}';
+    const gate = (at: number, exitCode: number) => ev("gate_check", { command: "pytest", exitCode, outputTail: "" }, { step: "precommit-gate", at: ago(at) });
+    const start = (at: number) => ev("step_start", {}, { step: "precommit-gate", at: ago(at) });
+    const end = ev("run_end", { outcome: "blocked", reason }, { at: ago(1) });
+    expect(needsApprovalAfterGreenGate([start(10), gate(5, 0), end])).toBe(true);
+    expect(needsApprovalAfterGreenGate([start(20), gate(15, 1), start(10), gate(5, 0), end])).toBe(true);
+    expect(needsApprovalAfterGreenGate([start(10), gate(5, 1), end])).toBe(false);
+    expect(needsApprovalAfterGreenGate([start(10), gate(5, 0), ev("run_end", { outcome: "blocked", reason: "the tests failed" }, { at: ago(1) })])).toBe(false);
   });
 
   it("times each gate round from its own start, not from the gate's first start", () => {

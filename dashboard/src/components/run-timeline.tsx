@@ -13,7 +13,7 @@ import { MergeProblems } from "./merge-problems";
 import type { RunEvent } from "software-factory/run-events";
 import type { FileLink } from "@/server/compose";
 import type { RunSummary, StateChange } from "@/server/db";
-import { labelState, runView } from "@/server/run-view";
+import { labelState, needsApprovalAfterGreenGate, runView } from "@/server/run-view";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
 import { RiskPills } from "./board";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
@@ -289,6 +289,8 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   // its line ends at the last event, and the wait counts apart, so Time stays the factory's own time.
   const now = new Date(nowMs);
   const view = runView({ events: data, limits, now, fallback: state });
+  // A green gate that GitHub then rate-limited is waiting for a person. The board often has no factory column by then.
+  const shown = state ?? (needsApprovalAfterGreenGate(data) ? "needs_approval" : undefined);
   const { paused } = view;
   const over = paused || view.ended;
   const last = Math.max(...times);
@@ -306,8 +308,8 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   const at = live ? stepIndex(live.start.step) : reached; // the last row can be a review that ran inside the gate
   // Once the run stopped, Now says the work item's state, as the title badge does: a blocked run set to Ready reads Ready.
   // Without the board, it says the run's outcome. Either way in that state's color.
-  const word = live ? stepRowName(live, t) : t(state ? (state === "needs_approval" ? "Waits for you" : STATE[state]) : (ended ?? rows.at(-1)?.outcome ?? "—"));
-  const tone = live ? undefined : STATE_TONE[state ?? (ended as FactoryState)];
+  const word = live ? stepRowName(live, t) : t(shown ? (shown === "needs_approval" ? "Waits for you" : STATE[shown]) : (ended ?? rows.at(-1)?.outcome ?? "—"));
+  const tone = live ? undefined : STATE_TONE[shown ?? (ended as FactoryState)];
   const nowText = <span className={tone && TONE_INK[tone]}>{word}</span>;
   const step = at >= 0 && <span className="ml-2 text-muted-foreground">{t("{n} of {total}", { n: at + 1, total: STEPS.length })}</span>;
   const waited = paused && !view.ended && <span className="ml-2 text-base text-muted-foreground">{t("then waiting {time}", { time: duration((nowMs - last) / 1000) })}</span>;
@@ -325,13 +327,13 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
     [t("Cost"), cost],
     [t("Risk"), pills || "—"],
   ];
-  const approving = state === "needs_approval";
+  const approving = shown === "needs_approval";
   // Why the run waits, said once at the top, so the person reads it before the merge button's consequences.
   const why = approving ? (eventsOfType(data, "decision").at(-1)?.data.reasons ?? []) : [];
   // A run that triage stopped or held says so at the top. A go needs no box: the steps after it show the run.
   const triage = eventsOfType(data, "triage_outcome").at(-1)?.data;
   // Why the run blocked, in a nutshell: the first paragraph of the factory's reason. A triage block shows its own box above.
-  const blockedWhy = !triage || triage.kind === "go" ? eventsOfType(data, "run_end")[0]?.data.reason?.split(/\n\s*\n/)[0] : undefined;
+  const blockedWhy = shown !== "needs_approval" && (!triage || triage.kind === "go") ? eventsOfType(data, "run_end")[0]?.data.reason?.split(/\n\s*\n/)[0] : undefined;
   const usage = eventsOfType(data, "usage").map((e) => e.data);
   // A person stopped the run, and no one resumed or restarted it since. These events have no step, so no row shows them.
   const control = data.filter((e) => e.type === "stop" || e.type === "resume" || e.type === "restart").at(-1);

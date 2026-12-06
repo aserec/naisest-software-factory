@@ -212,6 +212,31 @@ test("an ended run's Now follows the work item's state, in that state's color", 
   expect(screen.getByText("blocked", { selector: "span" }).className).toBe("text-pill-negative-ink");
 });
 
+test("a green gate that a GitHub rate limit then blocked reads as waiting for a person", async () => {
+  const reason = "The `precommit-gate` step failed:\n\n```\nError: GitHub GET /repos/acme/app/pulls failed with status 403: {\"message\":\"API rate limit exceeded for user ID 1.\"}\n```";
+  stream([
+    ev("step_start", "01", { step: "precommit-gate" }),
+    ev("gate_check", "02", { step: "precommit-gate", data: { command: "pytest", exitCode: 0, outputTail: "passed" } }),
+    ev("step_end", "03", { step: "precommit-gate", data: { outcome: "error" } }),
+    ev("run_end", "04", { data: { outcome: "blocked", reason } }),
+  ]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  expect((await screen.findByText("Now")).nextElementSibling?.textContent).toContain("Waits for you");
+  expect(screen.queryByRole("heading", { name: "Blocked because" })).toBeNull();
+});
+
+test("a rate limit after a failed gate check stays blocked", async () => {
+  stream([
+    ev("step_start", "01", { step: "precommit-gate" }),
+    ev("gate_check", "02", { step: "precommit-gate", data: { command: "pytest", exitCode: 1, outputTail: "failed" } }),
+    ev("step_end", "03", { step: "precommit-gate", data: { outcome: "error" } }),
+    ev("run_end", "04", { data: { outcome: "blocked", reason: "API rate limit exceeded for user ID 1." } }),
+  ]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  expect((await screen.findByText("Now")).nextElementSibling?.textContent).toContain("blocked");
+  expect(await screen.findByRole("heading", { name: "Blocked because" })).toBeTruthy();
+});
+
 test("a blocked run says why at the top, in the first paragraph of the factory's reason", async () => {
   const reason = "Code review did not pass after 5 rounds.\n\n**Open findings**\n\n- the list never shows the spinner";
   stream([...events, ev("run_end", "06", { data: { outcome: "blocked", reason } })]);
