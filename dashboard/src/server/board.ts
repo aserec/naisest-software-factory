@@ -37,6 +37,7 @@ export function boardWithRuns(items: BoardRow[], db: Db, targets: TargetInfo[], 
       step: open ? r.lastStep?.step : undefined, reached: r?.lastStep?.step, stepStartedAt: live?.since, stepLimit: live && stepLimit(live, limits.get(i.target) ?? {}),
       // A person who moved the card by hand sent no label_change, so the factory's last change counts only when it matches the card's state.
       stateSince: change?.state === i.state ? change.at : undefined,
+      waitingFor: i.state === "waiting" && change?.state === "waiting" ? change.reason : undefined,
       round: r?.round, mergeRisk: r?.mergeRisk, mergeRiskMax: r?.mergeRiskMax, 
       // The tracker reads the open change now; the run's events fill in a merged change and what the tracker cannot tell yet.
       changeUrl: i.changeUrl ?? r?.changeUrl, conflicts: i.conflicts ?? r?.conflicts,

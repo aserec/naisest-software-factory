@@ -25,7 +25,7 @@ export interface RunSummary {
 }
 
 // A state the factory set on a work item, from its label_change event.
-export interface StateChange extends WorkItemRef { run: string; at: string; state: FactoryState }
+export interface StateChange extends WorkItemRef { run: string; at: string; state: FactoryState; reason?: string } // reason: what a waiting work item waits for
 
 // How often the factory resolved a work item's conflicts: a conflict round that reached its decision.
 export interface Resolutions extends WorkItemRef { count: number; last: string }
@@ -325,8 +325,9 @@ export function openDb(path: string): Db {
     stateChanges(items) {
       const sql = "SELECT run, target, ticket, at, data FROM events WHERE type = 'label_change' AND (target, ticket) IN (SELECT j.value ->> 0, j.value ->> 1 FROM json_each(?) j) ORDER BY at, seq";
       return (stmt(sql).all(JSON.stringify(items.map((i) => [i.target, i.ticket]))) as Row[]).flatMap((r) => {
-        const state = labelState((JSON.parse(r.data as string) as { to: string }).to);
-        return state ? [{ run: r.run as string, target: r.target as string, ticket: r.ticket as string, at: r.at as string, state }] : [];
+        const { to, reason } = JSON.parse(r.data as string) as { to: string; reason?: string };
+        const state = labelState(to);
+        return state ? [{ run: r.run as string, target: r.target as string, ticket: r.ticket as string, at: r.at as string, state, ...(reason && { reason }) }] : [];
       });
     },
 

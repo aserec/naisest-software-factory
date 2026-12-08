@@ -16,6 +16,19 @@ test("a card's state time is the factory's last change, and none when a person m
   expect(items.map((i) => i.stateSince)).toEqual(["2026-01-01T12:00:00Z", undefined]);
 });
 
+test("a waiting card says what it waits for, from the factory's last change; a card in another state says nothing", () => {
+  const db = openDb(":memory:");
+  const change = (ticket: string, at: string, data: { to: string; reason?: string }) => ({ id: `${ticket}-${at}`, run: `r${ticket}`, at, target: "t", ticket, type: "label_change" as const, data });
+  db.addEvents([
+    change("1", "2026-01-01T10:00:00Z", { to: "waiting", reason: "Waiting for GitHub. Old." }),
+    change("1", "2026-01-01T11:00:00Z", { to: "running" }),
+    change("1", "2026-01-01T12:00:00Z", { to: "waiting", reason: "Waiting for the usage limit. New." }),
+    change("2", "2026-01-01T10:00:00Z", { to: "waiting", reason: "Waiting for the network." }),
+  ]);
+  const items = boardWithRuns([{ ...row, ticket: "1", state: "waiting" }, { ...row, ticket: "2", state: "blocked" }], db, [], new Date());
+  expect(items.map((i) => i.waitingFor)).toEqual(["Waiting for the usage limit. New.", undefined]);
+});
+
 test("the tracker's live conflicts win over the run's events, which fill in when the tracker cannot tell", () => {
   const db = openDb(":memory:");
   const env = (ticket: string, id: string) => ({ id: `${ticket}-${id}`, run: `r${ticket}`, at: "2026-01-01T10:00:00Z", target: "t", ticket });

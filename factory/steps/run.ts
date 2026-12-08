@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { emit, emitFor, runIds, type RunIds } from "../emit";
 import type { PausableStep } from "../record";
-import { conversation, md, type Read } from "../conversation";
+import { conversation, md, waitingText, type Read } from "../conversation";
 import { errText } from "../errors";
 import { STOP_COMMAND } from "../inbox-file";
 import { STEPS } from "../run-events";
@@ -126,7 +126,8 @@ export async function applyOutcome(ctx: StepContext, o: StepOutcome): Promise<St
       // The hourly retry reads the note.
       const ref = ticketRef(ctx);
       save(ctx, o.step, { ...(o.commands && { commands: o.commands }), sessionId: o.session, limit: true, ...(o.network && { network: true as const }) });
-      await ctx.tracker.setState(ref, "waiting");
+      const wait = waitingText(o.network);
+      await ctx.tracker.setState(ref, "waiting", `${wait.title}. ${wait.body}`);
       await conversation(ctx).write(ref, { kind: "waiting", run: ctx.ci.vars.run, ...(o.network && { network: true as const }) });
       return o;
     }

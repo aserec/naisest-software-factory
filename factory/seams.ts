@@ -39,7 +39,7 @@ export interface TicketDraft { title: string; body: string; state?: FactoryState
 
 export interface Tracker {
   ticket(ref: TicketRef): Promise<Ticket>;
-  setState(ref: TicketRef, state: FactoryState): Promise<void>;
+  setState(ref: TicketRef, state: FactoryState, reason?: string): Promise<void>; // reason: what a waiting work item waits for; only the dashboard event carries it
   clearState(ref: TicketRef): Promise<void>; // removes the state and keeps every mark
   setOwner(ref: TicketRef, owner: string): Promise<void>; // the owner label of this factory ID replaces any other
   mark(ref: TicketRef, mark: Mark): Promise<void>; // adds the mark and keeps every other one

@@ -209,6 +209,14 @@ test("In progress holds running cards and a Waiting group; the waiting card has 
   expect(section("Needs info 1").getByText("Unclear")).toBeTruthy();
 });
 
+test("a waiting card says what it waits for, and points to the issue when the factory sent no reason", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "8", title: "Paused on limit", state: "waiting", waitingFor: "Waiting for the usage limit. The factory tries again every hour." }), item({ ticket: "9", title: "Older run", state: "waiting" })])));
+  renderWithQuery(<Board />);
+  const card = async (title: string) => within((await screen.findByText(title)).closest("li")!);
+  expect((await card("Paused on limit")).getByText("Waiting for the usage limit. The factory tries again every hour.")).toBeTruthy();
+  expect((await card("Older run")).getByText("The issue's last comment says what it waits for.")).toBeTruthy();
+});
+
 test("clicking a waiting group's name hides its cards and keeps its count; a second click shows them again", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
   renderWithQuery(<Board />);

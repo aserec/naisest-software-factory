@@ -119,6 +119,10 @@ test("usage limit mid-run labels factory_waiting and keeps the session", async (
   expect(w.states).toEqual(["waiting"]);
   expect(w.record.steps.at(-1)).toMatchObject({ step: "prepare-patch", data: { sessionId: expect.any(String) } });
 });
+test("a run that waits for the usage limit tells the dashboard what it waits for", async () => {
+  const w = await runBuildJobs(fakeWorld({ jev1: { risk: "low" }, prepare: "limit" }));
+  expect(eventsOfType(dash(w).events, "label_change").at(-1)?.data).toEqual({ to: "waiting", reason: "Waiting for the usage limit. The author agent reached its usage limit. The factory tries again every hour and continues this run." });
+});
 test("finish pipeline merges, waits for the develop pipeline and closes the work item", async () => {
   const w = await runFinishPipeline(fakeWorld({ mainPipeline: "success" }));
   expect(w.mainPipelineRef).toBe("develop");
@@ -507,14 +511,20 @@ test("a GitHub rate limit waits and tries the step again, and blocks after the t
   const limit = new Error('GitHub POST /repos/acme/app/issues/128/labels failed with status 403: {"message":"API rate limit exceeded for user ID 1."}');
   const w = fakeWorld();
   w.ci.vars.ticket = "8";
+  const dir = tmp();
+  saveRecord({ ...newRecord(), runId: "run-8" }, dir);
   const waits: string[] = [];
   w.ctx.sleep = async (ms) => void waits.push(`${w.states[0]} ${ms}`);
   let runs = 0;
-  await runStep("prepare-patch", async () => (++runs < 2 ? Promise.reject(limit) : NEXT), { dir: tmp(), make: () => w.ctx });
+  await runStep("prepare-patch", async () => (++runs < 2 ? Promise.reject(limit) : NEXT), { dir, make: () => w.ctx });
   expect(runs).toBe(2);
   expect(waits).toEqual(["waiting 600000"]);
   expect(w.states).toEqual(["running"]);
   expect(w.workItemComments.at(-1)).toContain("Waiting for GitHub");
+  expect(eventsOfType(dash(w).events, "label_change").map((e) => e.data)).toEqual([
+    { to: "waiting", reason: "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10)." },
+    { to: "running" },
+  ]);
   const write = new Error("GitHub POST /repos/acme/app/issues/128/comments failed with status 403: You have exceeded a secondary rate limit.");
   const graphql = new Error("GitHub GraphQL failed: API rate limit already exceeded for user ID 1.");
   const v = fakeWorld();

@@ -304,11 +304,12 @@ async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepC
       const wait = retryWait(e, name);
       if (!ref || !wait) throw e;
       if (attempt > NETWORK_TRIES) throw e;
-      const text = md("⏳", wait.title, `${wait.why} The factory tries it again in ${wait.ms / 60_000} minutes (try ${attempt} of ${NETWORK_TRIES}).`, `\`\`\`\n${errText(e, 500)}\n\`\`\``);
+      const why = `${wait.why} The factory tries it again in ${wait.ms / 60_000} minutes (try ${attempt} of ${NETWORK_TRIES}).`;
+      const text = md("⏳", wait.title, why, `\`\`\`\n${errText(e, 500)}\n\`\`\``);
       // The same outage can break these writes too: the wait and the next try still happen.
       const quiet = (p: Promise<void>) => p.catch((err) => console.error(`While waiting: ${errText(err)}`));
       await quiet(conversation(ctx).write(ref, { kind: "networkWait", text }));
-      await quiet(ctx.tracker.setState(ref, "waiting"));
+      await quiet(ctx.tracker.setState(ref, "waiting", `${wait.title}. ${why}`));
       await ctx.sleep(wait.ms);
       await quiet(ctx.tracker.setState(ref, "running"));
     }
@@ -325,9 +326,9 @@ function watch(ctx: StepContext): void {
   if (WATCHED in tracker) return; // a test may run every step on one context
   ctx.tracker = Object.assign(Object.create(tracker) as Tracker, {
     [WATCHED]: true,
-    setState: async (ref: TicketRef, state: FactoryState) => {
+    setState: async (ref: TicketRef, state: FactoryState, reason?: string) => {
       await tracker.setState(ref, state);
-      emit(ctx, "label_change", { to: state });
+      emit(ctx, "label_change", { to: state, ...(reason && { reason }) });
     },
   });
   ctx.judge = Object.assign(Object.create(judge) as Judge, {

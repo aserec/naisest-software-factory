@@ -86,12 +86,18 @@ export type Note =
   | { kind: "duplicate_close"; text: string }
   | { kind: "conflictRound"; text: string };
 
+// What a run paused at the usage limit or by the network waits for: the comment's title and text, and the dashboard's reason.
+export const waitingText = (network?: boolean) =>
+  network
+    ? { title: "Waiting for the network", body: "The step lost its connection on every try. The factory tries again every hour and continues this run." }
+    : { title: "Waiting for the usage limit", body: "The author agent reached its usage limit. The factory tries again every hour and continues this run." };
+
 export function noteText(n: Note): string {
   switch (n.kind) {
     case "blocked":
       return md("🛑", "Blocked", `**${BLOCKED}**`, n.reason);
     case "waiting":
-      return md("⏳", n.network ? "Waiting for the network" : "Waiting for the usage limit", n.network ? "The step lost its connection on every try. The factory tries again every hour and continues this run." : "The author agent reached its usage limit. The factory tries again every hour and continues this run.", hidden(`Waiting run: pipeline ${n.run ?? "unknown"}`));
+      return md("⏳", waitingText(n.network).title, waitingText(n.network).body, hidden(`Waiting run: pipeline ${n.run ?? "unknown"}`));
     case "networkWait":
       return `${n.text}\n\n${NETWORK_WAIT_MARKER}`;
     case "stopped":

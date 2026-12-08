@@ -71,7 +71,8 @@ export const EVENT_DATA = {
   decision: z.object({ auto: z.boolean(), reasons: z.array(z.string()), risk: z.number().optional(), riskMax: z.number().optional(), changeUrl: z.string().optional() }),
   // conflicts: the change does not merge cleanly into the base branch. A conflict round sends it; a later decision clears it on the dashboard.
   change_state: z.object({ conflicts: z.boolean() }),
-  label_change: z.object({ from: z.string().optional(), to: z.string() }),
+  // reason: what a waiting work item waits for, as its comment says it. Older events have none.
+  label_change: z.object({ from: z.string().optional(), to: z.string(), reason: field.optional() }),
   usage: z.object({
     role: z.string(),
     model: z.string(),

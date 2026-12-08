@@ -35,6 +35,7 @@ export interface BoardItem extends BoardRow {
   changeUrl?: string;
   conflicts?: boolean; // the change has conflicts with the base branch
   stateSince?: string; // when the factory set the card's state; none when a person set it on the board
+  waitingFor?: string; // what a waiting card waits for, as the factory said it; older runs did not send it
   resolvedCount?: number; // conflict rounds that reached their decision, across all runs
   resolvedAt?: string; // when the newest of them did
 }
@@ -298,6 +299,7 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
       </div>
       <Progress item={i} />
       <Clock item={i} now={now} />
+      {i.state === "waiting" && <p className="text-xs text-pill-warning-ink">{i.waitingFor ?? t("The issue's last comment says what it waits for.")}</p>}
       <div className="flex flex-wrap gap-1.5 empty:hidden">
         <OwnerBadge mine={i.mine} owner={i.owner} />
         {i.stuck && <Badge variant="destructive">{t("Stuck")}</Badge>}
