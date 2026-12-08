@@ -10,3 +10,5 @@ run
 deploy/.env
 deploy/runner
 **/.env*
+# A person's own seams.local.yml and router.local.yml stay on their computer.
+/*.local.yml

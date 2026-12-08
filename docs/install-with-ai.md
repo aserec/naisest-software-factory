@@ -46,6 +46,8 @@ Install the local software factory in this repo. Follow these steps in order and
 | `./sf autostart on` or `off` | Starts everything when you log in to this Mac, with a launchd agent. Its log is `.cache/autostart.log`. |
 | `pnpm dashboard` | Runs only the dashboard, in the foreground, from the repo root. |
 
+To change `seams.yml` or `router.yml` on your computer only, write the change in `seams.local.yml` or `router.local.yml` next to them. Git ignores both files. The factory and the dashboard merge a map in them key by key into the shared file, and any other value replaces the shared one. For example, a `router.local.yml` with `low:` and an `author:` line under it changes only the low-risk author. A new provider in `seams.local.yml` needs its `keyEnv` in `.env`.
+
 ## Values
 
 The Where column says which file needs the value: `.env` on your computer, `deploy/.env` on a server, or both. Leave a value empty when your setup does not need it. Write `localhost:3000` in place of `<DASHBOARD_HOST>` on your computer.

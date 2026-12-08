@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY dashboard/package.json dashboard/
 RUN pnpm install --frozen-lockfile --filter factory-dashboard...
-COPY factory/run-events.ts factory/thresholds.ts factory/factory-file.ts factory/relay.ts factory/
+COPY factory/run-events.ts factory/thresholds.ts factory/factory-file.ts factory/relay.ts factory/local-config.ts factory/model-picks.ts factory/
 COPY factory/adapters/model-call.ts factory/adapters/
 COPY targets targets
 COPY dashboard dashboard

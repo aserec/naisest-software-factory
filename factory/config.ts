@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HARNESSES, HARNESS_NAMES } from "./harnesses";
 import type { ModelChoice } from "./seams";
 import { JEV_HOST } from "./jev";
+import { readConfig } from "./local-config";
 import { EFFORTS, sameFamilyError } from "./model-picks";
 import type { FactoryCommands, RoleChoice, Router, SeamsConfig, Target } from "./types";
 
@@ -91,7 +92,7 @@ function family(seams: SeamsConfig, c: { provider: string; model: string }, fiel
 }
 
 export function loadSeams(path = `${root}seams.yml`): SeamsConfig {
-  const seams = validate(seamsSchema, readYaml(path), "seams.yml");
+  const seams = validate(seamsSchema, readConfig(path), "seams.yml");
   for (const [name, p] of Object.entries(seams.providers))
     for (const [field, ids] of [["images", p.images ?? []], ["prices", Object.keys(p.prices ?? {})]] as const)
       for (const id of ids) if (!Object.hasOwn(p.models, id)) throw new Error(`seams.yml providers.${name}.${field}: model ${id} is not in models`);
@@ -116,7 +117,7 @@ export function checkDashboardUrl(seams: SeamsConfig, env: NodeJS.ProcessEnv = {
 }
 
 export function loadRouter(path = `${root}router.yml`, seams = loadSeams()): Router {
-  const router = validate(routerSchema, readYaml(path), "router.yml");
+  const router = validate(routerSchema, readConfig(path), "router.yml");
   const check = (c: RoleChoice, field: string) => {
     const f = family(seams, c, field);
     const p = seams.providers[c.provider];

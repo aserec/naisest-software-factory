@@ -19,6 +19,9 @@ dist/
 /.cursor/skills/impeccable/scripts/bin/
 /.gemini/skills/impeccable/scripts/bin/
 
+# A person's own changes to seams.yml and router.yml (factory/local-config.ts).
+/*.local.yml
+
 # Real targets stay on this machine. The samples the tests load are in factory/fixtures/targets/.
 /targets/*.yml
 

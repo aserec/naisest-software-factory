@@ -87,6 +87,8 @@ echo "$run_id" > run/run-id
 tsx=$(cd "$root" && node -p 'require("url").pathToFileURL(require.resolve("tsx")).href') # cwd is $work: a bare tsx is not found there
 # A resume skips the event step, so the ticket is moved back to running first.
 [ -z "$from" ] || steps=(resume "${steps[@]}")
+# The key variable of each model provider, seams.local.yml included (factory/local-config.ts): env -i passes on the ones that are set.
+provider_keys=$(cd "$root" && node --import "$tsx" --input-type=module -e 'const { loadSeams, providerKeys } = await import("./factory/config.ts"); console.log(providerKeys(loadSeams()).join(" "))')
 for step in "${steps[@]}"; do
   echo "== $step"
   # The step reads the files and deletes them. Only a token that is set gets a file and a variable.
@@ -98,8 +100,8 @@ for step in "${steps[@]}"; do
   [ -z "${TEAMS_WEBHOOK_URL:-}" ] || { printf %s "$TEAMS_WEBHOOK_URL" > "$secrets/teams"; tokens+=(TEAMS_WEBHOOK_URL="$secrets/teams"); }
   [ -z "${SLACK_WEBHOOK_URL:-}" ] || { printf %s "$SLACK_WEBHOOK_URL" > "$secrets/slack"; tokens+=(SLACK_WEBHOOK_URL="$secrets/slack"); }
   printf %s "$FACTORY_DASHBOARD_TOKEN" > "$secrets/dash"
-  # env -i drops the shell's variables, so Claude Code authors need the Team plan token passed on by name.
-  [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || tokens+=(CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN")
+  # env -i drops the shell's variables, so each provider key that is set is passed on by name (the Team plan token among them).
+  for k in $provider_keys; do [ -z "${!k:-}" ] || tokens+=("$k=${!k}"); done
   # Its own Claude config, as the worker has: your ~/.claude hooks, plugins and CLAUDE.md must not reach the agents.
   env -i PATH="$PATH" HOME="$HOME" CLAUDE_CONFIG_DIR="$PWD/run/claude-home" PLAYWRIGHT_BROWSERS_PATH="$browsers" CI_SERVER_URL=https://gitlab.example.com \
     CI_PROJECT_ID=1 CI_PIPELINE_ID=1 FACTORY_RUN_ID="$run_id" FACTORY_PIPELINE="$pipeline" FACTORY_LOCAL_FINISH=1 FACTORY_TARGET="$target" \
