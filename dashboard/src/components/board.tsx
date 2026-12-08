@@ -299,7 +299,12 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
       </div>
       <Progress item={i} />
       <Clock item={i} now={now} />
-      {i.state === "waiting" && <p className="text-xs text-pill-warning-ink">{i.waitingFor ?? t("The issue's last comment says what it waits for.")}</p>}
+      {/* The factory's message starts with its title ("Waiting for the network. …"): the card shows the title, the run page the whole message. */}
+      {i.state === "waiting" && (
+        <p className="text-xs text-pill-warning-ink" title={i.waitingFor && t(i.waitingFor)}>
+          {i.waitingFor ? t(i.waitingFor).split(". ")[0] : t("The issue's last comment says what it waits for.")}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5 empty:hidden">
         <OwnerBadge mine={i.mine} owner={i.owner} />
         {i.stuck && <Badge variant="destructive">{t("Stuck")}</Badge>}

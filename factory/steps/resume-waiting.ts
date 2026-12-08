@@ -9,10 +9,13 @@ import { activeRuns, applyOutcome, block, maxRuns } from "./run";
 // `skip`: tickets whose run is alive or that this poll started already.
 export async function resumeWaiting(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
   if (!(await switchOn(ctx, "retry"))) return [];
-  // A waiting run already holds its slot, so resuming it adds no run. Only more than 2 other runs stop it.
-  if ((await activeRuns(ctx)) - 1 >= maxRuns(ctx)) return [];
+  // A waiting run holds its slot but does no work. Only the runs at work (running, stopped) and the ones this poll resumes
+  // count against the limit: counting the waiting runs too, 3 waiting runs over a limit of 2 never resumed.
+  const waiting = await ctx.tracker.list("waiting");
+  let working = (await activeRuns(ctx)) - waiting.length;
   const started: TicketRef[] = [];
-  for (const { ref } of await ctx.tracker.list("waiting")) {
+  for (const { ref } of waiting) {
+    if (working >= maxRuns(ctx)) break;
     if (skip.includes(ref)) continue;
     const note = await conversation(ctx).newest(ref, "waiting");
     if (note?.kind === "networkWait") continue; // its job tries the step again itself
@@ -23,6 +26,7 @@ export async function resumeWaiting(ctx: StepContext, skip: TicketRef[] = []): P
     }
     await ctx.ci.start({ kind: "build", ticket: ref, buildRun: run });
     started.push(ref);
+    working++;
   }
   return started;
 }

@@ -245,6 +245,28 @@ test("a blocked run says why at the top, in the first paragraph of the factory's
   expect(heading.nextElementSibling?.textContent).toBe("Code review did not pass after 5 rounds.");
 });
 
+test("a waiting run says at the top what it waits for, in the factory's whole message", async () => {
+  const reason = "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10).";
+  stream([...events, ev("label_change", "06", { data: { to: "waiting", reason } })]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  const heading = await screen.findByRole("heading", { name: "Waiting because" });
+  expect(heading.nextElementSibling?.textContent).toBe(reason);
+});
+
+test("a waiting run from before the factory sent a reason, whose step ended waiting, names both causes a step pause has", async () => {
+  stream([...events, ev("label_change", "06", { data: { to: "waiting" } }), ev("step_end", "07", { step: "prepare-patch", data: { outcome: "waiting" } })]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  const heading = await screen.findByRole("heading", { name: "Waiting because" });
+  expect(heading.nextElementSibling?.textContent).toBe("Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.");
+});
+
+test("a waiting run from before the factory sent a reason points to the issue's last comment", async () => {
+  stream([...events, ev("label_change", "06", { data: { to: "waiting" } })]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  const heading = await screen.findByRole("heading", { name: "Waiting because" });
+  expect(heading.nextElementSibling?.textContent).toBe("The issue's last comment says what it waits for.");
+});
+
 test("Proof names the review, checks and rules the run did not send, so a missing proof is not hidden", async () => {
   const only = [ev("run_start", "00"), ev("step_start", "01", { step: "decision" }), ev("decision", "01", { step: "decision", data: { auto: false, reasons: ["merge risk 6 is above the limit of 4"] } })];
   stream(only);

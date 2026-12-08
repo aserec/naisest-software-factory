@@ -13,7 +13,7 @@ import { MergeProblems } from "./merge-problems";
 import type { RunEvent } from "software-factory/run-events";
 import type { FileLink } from "@/server/compose";
 import type { RunSummary, StateChange } from "@/server/db";
-import { labelState, needsApprovalAfterGreenGate, runView } from "@/server/run-view";
+import { labelState, needsApprovalAfterGreenGate, runView, waitingReason } from "@/server/run-view";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
 import { RiskPills } from "./board";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
@@ -334,6 +334,8 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   const triage = eventsOfType(data, "triage_outcome").at(-1)?.data;
   // Why the run blocked, in a nutshell: the first paragraph of the factory's reason. A triage block shows its own box above.
   const blockedWhy = shown !== "needs_approval" && (!triage || triage.kind === "go") ? eventsOfType(data, "run_end")[0]?.data.reason?.split(/\n\s*\n/)[0] : undefined;
+  // What a waiting run waits for, in the factory's whole message.
+  const waitingWhy = view.state === "waiting" && !view.ended ? t(waitingReason(data) ?? "The issue's last comment says what it waits for.") : undefined;
   const usage = eventsOfType(data, "usage").map((e) => e.data);
   // A person stopped the run, and no one resumed or restarted it since. These events have no step, so no row shows them.
   const control = data.filter((e) => e.type === "stop" || e.type === "resume" || e.type === "restart").at(-1);
@@ -351,6 +353,12 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
         <section className="-mt-6 mb-6 rounded-lg border border-destructive/40 bg-pill-negative px-4 py-3">
           <h2 className="font-medium text-pill-negative-ink">{t("Blocked because")}</h2>
           <p className="py-2 text-pretty">{blockedWhy}</p>
+        </section>
+      )}
+      {waitingWhy && (
+        <section className="-mt-6 mb-6 rounded-lg border border-pill-warning-ink/20 bg-pill-warning px-4 py-3">
+          <h2 className="font-medium text-pill-warning-ink">{t("Waiting because")}</h2>
+          <p className="py-2 text-pretty">{waitingWhy}</p>
         </section>
       )}
       {why.length > 0 && (

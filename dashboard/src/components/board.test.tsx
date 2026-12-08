@@ -209,11 +209,12 @@ test("In progress holds running cards and a Waiting group; the waiting card has 
   expect(section("Needs info 1").getByText("Unclear")).toBeTruthy();
 });
 
-test("a waiting card says what it waits for, and points to the issue when the factory sent no reason", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "8", title: "Paused on limit", state: "waiting", waitingFor: "Waiting for the usage limit. The factory tries again every hour." }), item({ ticket: "9", title: "Older run", state: "waiting" })])));
+test("a waiting card says in short what it waits for, with the whole message on hover, and points to the issue when the factory sent no reason", async () => {
+  const reason = "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10).";
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "8", title: "Paused on limit", state: "waiting", waitingFor: reason }), item({ ticket: "9", title: "Older run", state: "waiting" })])));
   renderWithQuery(<Board />);
   const card = async (title: string) => within((await screen.findByText(title)).closest("li")!);
-  expect((await card("Paused on limit")).getByText("Waiting for the usage limit. The factory tries again every hour.")).toBeTruthy();
+  expect((await card("Paused on limit")).getByText("Waiting for GitHub").title).toBe(reason);
   expect((await card("Older run")).getByText("The issue's last comment says what it waits for.")).toBeTruthy();
 });
 

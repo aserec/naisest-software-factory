@@ -20,6 +20,8 @@ test("a waiting card says what it waits for, from the factory's last change; a c
   const db = openDb(":memory:");
   const change = (ticket: string, at: string, data: { to: string; reason?: string }) => ({ id: `${ticket}-${at}`, run: `r${ticket}`, at, target: "t", ticket, type: "label_change" as const, data });
   db.addEvents([
+    { id: "s1", run: "r1", at: "2026-01-01T09:00:00Z", target: "t", ticket: "1", type: "run_start", data: {} },
+    { id: "s2", run: "r2", at: "2026-01-01T09:00:00Z", target: "t", ticket: "2", type: "run_start", data: {} },
     change("1", "2026-01-01T10:00:00Z", { to: "waiting", reason: "Waiting for GitHub. Old." }),
     change("1", "2026-01-01T11:00:00Z", { to: "running" }),
     change("1", "2026-01-01T12:00:00Z", { to: "waiting", reason: "Waiting for the usage limit. New." }),
@@ -27,6 +29,18 @@ test("a waiting card says what it waits for, from the factory's last change; a c
   ]);
   const items = boardWithRuns([{ ...row, ticket: "1", state: "waiting" }, { ...row, ticket: "2", state: "blocked" }], db, [], new Date());
   expect(items.map((i) => i.waitingFor)).toEqual(["Waiting for the usage limit. New.", undefined]);
+});
+
+test("a waiting card from before the factory sent a reason says the run's step paused for the usage limit or the network", () => {
+  const db = openDb(":memory:");
+  const env = (id: string, at: string) => ({ id, run: "r1", at, target: "t", ticket: "1", step: "prepare-patch" });
+  db.addEvents([
+    { ...env("s", "2026-01-01T09:00:00Z"), type: "run_start", data: {} },
+    { ...env("a", "2026-01-01T10:00:00Z"), type: "label_change", data: { to: "waiting" } },
+    { ...env("b", "2026-01-01T10:00:01Z"), type: "step_end", data: { outcome: "waiting" } },
+  ]);
+  const [card] = boardWithRuns([{ ...row, ticket: "1", state: "waiting" }], db, [], new Date());
+  expect(card.waitingFor).toBe("Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.");
 });
 
 test("the tracker's live conflicts win over the run's events, which fill in when the tracker cannot tell", () => {

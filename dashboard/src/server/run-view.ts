@@ -94,6 +94,18 @@ export function runView({ events, requests = [], newer = false, limits = {}, now
   return { state, ended, paused, stuck, lastStep, cancelled, restarted, pending, actions, refusals };
 }
 
+// Older runs sent no reason. A step that ended waiting paused at the usage limit or after every network try, and the events cannot tell which.
+export const PAUSED_STEP = "Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.";
+
+// What a waiting run waits for, from its events: the reason of its newest label_change, or for an older run whose step paused, PAUSED_STEP.
+// Undefined when the run is not waiting or its events do not tell.
+export function waitingReason(events: RunEvent[]): string | undefined {
+  const change = eventsOfType(events, "label_change").at(-1);
+  if (!change || labelState(change.data.to) !== "waiting") return undefined;
+  if (change.data.reason) return change.data.reason;
+  return events.some((e) => e.type === "step_end" && e.data.outcome === "waiting" && e.at >= change.at) ? PAUSED_STEP : undefined;
+}
+
 // GitHub's message when a call is refused for the budget. The same words as the factory's retry.
 const RATE_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
 

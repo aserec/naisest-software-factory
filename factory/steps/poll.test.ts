@@ -19,6 +19,18 @@ test("retry resumes waiting runs with their saved session", async () => {
   expect(ctx.resumed).toEqual(["s9"]);
 });
 
+// The waiting runs hold slots, but only runs at work count against the limit: 3 waiting runs over a limit of 2 still resume, 2 at a time.
+test("retry resumes waiting runs up to the limit, though more runs wait than the limit allows", async () => {
+  const ctx = fakeCtx({ waiting: [{ iid: 7, sessionId: "s7" }, { iid: 8, sessionId: "s8" }, { iid: 9, sessionId: "s9" }], running: 0 });
+  const resumed = await resumeWaiting(ctx);
+  expect(resumed).toHaveLength(2);
+  expect(["7", "8", "9"]).toEqual(expect.arrayContaining(resumed));
+});
+test("retry resumes nothing while the limit of runs at work is reached", async () => {
+  const ctx = fakeCtx({ waiting: [{ iid: 9, sessionId: "s9" }], running: 2 });
+  expect(await resumeWaiting(ctx)).toEqual([]);
+});
+
 test("retry leaves a run alone while its own job waits for the network", async () => {
   const ctx = fakeCtx({ waiting: [{ iid: 9, sessionId: "s9" }], running: 0 });
   ctx.world.ctx.tracker.comments = async () => [{ author: BOT, byFactory: true, body: noteText({ kind: "networkWait", text: "Waiting for the network" }), at: "2026-10-30T00:00:00Z" }];
