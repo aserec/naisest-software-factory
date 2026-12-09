@@ -296,6 +296,33 @@ test("the --list poll sets a requested ticket ready and lists it to run", async 
     vi.unstubAllEnvs();
   }
 });
+// While a listed entry waits for a slot, local-factory.sh skips the poll; --seen only tells the dashboard the factory is alive.
+test("the --seen poll reads the dashboard controls and starts or changes nothing", async () => {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const argv = process.argv;
+  process.argv = [...argv, "--list", "--seen"];
+  try {
+    const ctx = stoppedCtx([]);
+    ctx.world.tracker.tickets.get("7")!.state = "blocked";
+    ctx.tracker.trusted = async (actor) => actor === "ana";
+    ctx.tracker.startedBy = async () => BOT;
+    const dash = fakeDashboard({ requests: [request("ready", "7")] });
+    const control = vi.spyOn(dash, "control");
+    ctx.dashboard = dash;
+    await main(ctx);
+    expect(control).toHaveBeenCalledTimes(1);
+    expect(ctx.world.tracker.tickets.get("7")!.state).toBe("blocked");
+    expect(dash.done).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
+    dash.down = true;
+    await expect(main(ctx)).rejects.toThrow("dashboard is down");
+  } finally {
+    process.argv = argv;
+    log.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
 // local-factory.sh has no hourly retry: its poll resumes a run paused at the usage limit once the plan's windows reset.
 test("the --list poll resumes a waiting run once the usage limit resets, not while it is used up or the run is alive", async () => {
   vi.stubEnv("FACTORY_SCHEDULE", "poll");

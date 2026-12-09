@@ -63,6 +63,9 @@ export async function main(ctx?: StepContext) {
   if (process.env.FACTORY_SCHEDULE !== "poll") throw new Error("FACTORY_SCHEDULE must be poll");
   ctx = { ...(ctx ?? (await makeContext(process.env))) };
   if (!process.argv.includes("--list")) return tick(ctx);
+  // --seen: local-factory.sh skips the poll while a listed entry waits for a slot. The control read alone is the
+  // dashboard's heartbeat, so the factory does not show as down. A dashboard it cannot reach fails the call.
+  if (process.argv.includes("--seen")) return void (await ctx.dashboard.control(ctx.target.name, ctx.record.runId));
   // --alive=a,b: the tickets local-factory.sh runs right now. Their running state is a live run, not a dead one.
   const alive = process.argv.find((a) => a.startsWith("--alive="))?.slice("--alive=".length).split(",").filter(Boolean) ?? [];
   // local-factory.sh: the same tick, but the runs it starts print as a list the script runs on this machine, and the log goes to stderr.
