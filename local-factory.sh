@@ -41,7 +41,7 @@ need_tokens() {
 }
 
 # The poll step's checks (trusted person, no active run, at most 2 active runs) for target $1, without starting a pipeline.
-ready() { # $1 target, $2 its tickets that run now, comma-separated
+ready() { # $1 target, $2 its tickets that run now, comma-separated, then extra poll.ts flags such as --seen
   # The step reads the files and deletes them. Only a token that is set gets a file and a variable.
   local tokens=()
   [ -z "${GL_TOKEN:-}" ] || { printf %s "$GL_TOKEN" > "$secrets/gl"; tokens+=(FACTORY_GITLAB_TOKEN="$secrets/gl"); }
@@ -54,7 +54,7 @@ ready() { # $1 target, $2 its tickets that run now, comma-separated
   env -i PATH="$PATH" HOME="$HOME" CI_SERVER_URL=https://gitlab.example.com \
     CI_PROJECT_ID=1 CI_PIPELINE_ID=1 FACTORY_SCHEDULE=poll FACTORY_TARGET="$1" FACTORY_ID="$FACTORY_ID" \
     "${tokens[@]}" FACTORY_DASHBOARD_TOKEN="$secrets/dash" FACTORY_DASHBOARD_URL="${FACTORY_DASHBOARD_URL:-https://localhost:3000}" NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$HOME/Library/Application Support/mkcert/rootCA.pem}" TENSORX_API_KEY="${TENSORX_API_KEY:-}" CELERIS_API_KEY="${CELERIS_API_KEY:-}" \
-    node --import tsx factory/steps/poll.ts --list --finish --alive="$2"
+    node --import tsx factory/steps/poll.ts --list --finish --alive="$2" "${@:3}"
 }
 max_runs() { local n; n=$(sed -n 's/^maxRuns: *\([0-9][0-9]*\).*/\1/p' "targets/$1.yml"); echo "${n:-2}"; } # 2: MAX_RUNS_PER_REPO
 # The dir of a free slot of target $1, or fail when every slot is busy.
@@ -145,7 +145,11 @@ case "${1:-}" in
       pending=(${left[@]+"${left[@]}"})
       for target in $targets; do
         # A target with a pending entry waits for its slot: a new poll would hand out more than it can run.
-        case " ${pending[*]+${pending[*]}} " in *" $target "*) continue ;; esac
+        # It still reads the dashboard's controls, the heartbeat, so the dashboard does not show the factory as down.
+        case " ${pending[*]+${pending[*]}} " in *" $target "*)
+          ready "$target" "" --seen >/dev/null || echo "$(date '+%F %T') the $target heartbeat failed, trying again in a minute"
+          continue ;;
+        esac
         if iids=$(ready "$target" "$(alive "$target")"); then
           for entry in $iids; do
             # A round prints as ticket:build run:change; a ready ticket as its number only.
