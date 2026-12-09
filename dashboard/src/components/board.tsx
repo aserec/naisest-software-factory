@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Confirm } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
@@ -541,13 +542,24 @@ export const autoRefreshSeconds = (input: string) => {
   const n = Number.parseInt(input, 10);
   return Number.isFinite(n) && n > 0 ? n : AUTO_REFRESH_DEFAULT_SECONDS;
 };
-function useAutoRefresh(refresh: () => void) {
+// The saved switch and seconds. The Switches page sets them too, without a timer of its own.
+export function useAutoRefreshSetting() {
   const [on, setOn] = useState(false);
   const [seconds, setSeconds] = useState("");
   useEffect(() => {
     setOn(localStorage.getItem("board.autoRefresh") === "1");
     setSeconds(localStorage.getItem("board.autoRefreshSeconds") ?? "");
   }, []);
+  return {
+    on,
+    seconds,
+    setOn: (v: boolean) => (setOn(v), localStorage.setItem("board.autoRefresh", v ? "1" : "0")),
+    setSeconds: (v: string) => (setSeconds(v), localStorage.setItem("board.autoRefreshSeconds", v)),
+  };
+}
+function useAutoRefresh(refresh: () => void) {
+  const setting = useAutoRefreshSetting();
+  const { on, seconds } = setting;
   const latest = useRef(refresh);
   latest.current = refresh;
   useEffect(() => {
@@ -555,12 +567,38 @@ function useAutoRefresh(refresh: () => void) {
     const t = setInterval(() => latest.current(), autoRefreshSeconds(seconds) * 1000);
     return () => clearInterval(t);
   }, [on, seconds]);
-  return {
-    on,
-    seconds,
-    setOn: (v: boolean) => (setOn(v), localStorage.setItem("board.autoRefresh", v ? "1" : "0")),
-    setSeconds: (v: string) => (setSeconds(v), localStorage.setItem("board.autoRefreshSeconds", v)),
-  };
+  return setting;
+}
+
+// The switch and the seconds input, on the board and on the Switches page. The name explains itself on hover.
+// t comes from the page: a useT here would read the preferences again each time the board shows it after an error.
+export function AutoRefreshControls({ setting, t, className }: { setting: ReturnType<typeof useAutoRefreshSetting>; t: T; className?: string }) {
+  return (
+    <div className={cn("flex items-center gap-2 text-muted-foreground", className)}>
+      <Switch size="sm" checked={setting.on} onCheckedChange={setting.setOn} aria-label={t("Refresh the board automatically")} />
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {t("Refresh the board every")}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">{t("Reads the board again every so many seconds, in this browser only. Empty means {n}.", { n: AUTO_REFRESH_DEFAULT_SECONDS })}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <input
+        type="number"
+        min={1}
+        inputMode="numeric"
+        aria-label={t("Seconds between refreshes")}
+        placeholder={String(AUTO_REFRESH_DEFAULT_SECONDS)}
+        value={setting.seconds}
+        onChange={(e) => setting.setSeconds(e.target.value)}
+        className="h-8 w-20 rounded-md border border-input bg-background px-2.5 text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+      />
+      <span>{t("s")}</span>
+    </div>
+  );
 }
 
 // The clock the card times count against; minutes are enough.
@@ -617,21 +655,7 @@ export function Board({ target = "" }: { target?: string }) {
             onChange={(e) => setFilter({ q: e.target.value })}
             className="h-8 w-64 max-w-full rounded-md border border-input bg-background px-2.5 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
           />
-          <label className="ml-auto flex items-center gap-2 text-muted-foreground">
-            <Switch size="sm" checked={auto.on} onCheckedChange={auto.setOn} aria-label={t("Refresh the board automatically")} />
-            {t("Auto refresh")}
-          </label>
-          <input
-            type="number"
-            min={1}
-            inputMode="numeric"
-            aria-label={t("Seconds between refreshes")}
-            placeholder={String(AUTO_REFRESH_DEFAULT_SECONDS)}
-            value={auto.seconds}
-            onChange={(e) => auto.setSeconds(e.target.value)}
-            className="h-8 w-20 rounded-md border border-input bg-background px-2.5 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
-          />
-          <span className="text-muted-foreground">{t("s")}</span>
+          <AutoRefreshControls setting={auto} t={t} className="ml-auto" />
           <Button variant="outline" size="sm" disabled={board.isFetching} onClick={refresh}>
             <RefreshCw className={cn(board.isFetching && "motion-safe:animate-spin")} />
             {t("Refresh")}

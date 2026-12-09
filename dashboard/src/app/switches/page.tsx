@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { OFF_UNTIL_SET, SWITCHES, type SwitchName } from "software-factory/run-events";
+import { AutoRefreshControls, useAutoRefreshSetting } from "@/components/board";
 import { LoadError, PageTitle, SectionHeading } from "@/components/shell";
 import { useT } from "@/components/use-preferences";
 import { Confirm } from "@/components/ui/alert-dialog";
@@ -92,6 +93,7 @@ export default function SwitchesPage() {
     },
   });
   const { data, error } = switches;
+  const autoRefresh = useAutoRefreshSetting();
   const [ask, setAsk] = useState<{ scope: string; names: SwitchName[] }>();
   const where = (scope: string) => (scope === "*" ? t("all targets") : scope);
   const offForAll = (scope: string, name: SwitchName) => scope !== "*" && data?.["*"]?.[name] === false;
@@ -191,6 +193,10 @@ export default function SwitchesPage() {
         action={t("Turn on")}
         onConfirm={() => ask && change.mutate({ ...ask, on: true })}
       />
+      <section className="mt-8">
+        <SectionHeading>{t("Board refresh")}</SectionHeading>
+        <AutoRefreshControls setting={autoRefresh} t={t} />
+      </section>
       <section className="mt-8">
         <SectionHeading>{t("History")}</SectionHeading>
         {history.error && <LoadError what="the switch history" query={history} />}

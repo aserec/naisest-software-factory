@@ -135,3 +135,13 @@ test("pointing at a switch name says what it does while on and while off", async
   fireEvent.focus(name);
   expect((await screen.findByRole("tooltip")).textContent).toBe("On: A run may merge its change when the merge rules allow it.Off: A run stops before it merges.");
 });
+
+test("the board refresh switch and seconds are saved in this browser for the board to read", async () => {
+  localStorage.clear();
+  vi.stubGlobal("fetch", vi.fn(async () => json({ "*": all })));
+  renderWithQuery(<SwitchesPage />);
+  const on = await screen.findByRole("switch", { name: "Refresh the board automatically" });
+  fireEvent.click(on);
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Seconds between refreshes" }), { target: { value: "30" } });
+  expect([localStorage.getItem("board.autoRefresh"), localStorage.getItem("board.autoRefreshSeconds")]).toEqual(["1", "30"]);
+});

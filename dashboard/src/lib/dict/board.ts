@@ -2,7 +2,9 @@
 const dict: { es: Record<string, string>; de: Record<string, string> } = {
   es: {
     "Refresh the board automatically": "Refrescar el tablero automáticamente",
-    "Auto refresh": "Refresco automático",
+    "Refresh the board every": "Refrescar el tablero cada",
+    "Reads the board again every so many seconds, in this browser only. Empty means {n}.": "Vuelve a leer el tablero cada tantos segundos, solo en este navegador. Vacío significa {n}.",
+    "Board refresh": "Refresco del tablero",
     "Seconds between refreshes": "Segundos entre refrescos",
     "s": "s",
     "The issue's last comment says what it waits for.": "El último comentario del issue dice a qué espera.",
@@ -11,7 +13,9 @@ const dict: { es: Record<string, string>; de: Record<string, string> } = {
   },
   de: {
     "Refresh the board automatically": "Board automatisch aktualisieren",
-    "Auto refresh": "Automatisch aktualisieren",
+    "Refresh the board every": "Board aktualisieren alle",
+    "Reads the board again every so many seconds, in this browser only. Empty means {n}.": "Liest das Board alle so vielen Sekunden neu, nur in diesem Browser. Leer heißt {n}.",
+    "Board refresh": "Board-Aktualisierung",
     "Seconds between refreshes": "Sekunden zwischen Aktualisierungen",
     "s": "s",
     "The issue's last comment says what it waits for.": "Der letzte Kommentar im Issue sagt, worauf es wartet.",
