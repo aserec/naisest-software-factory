@@ -132,7 +132,7 @@ function TargetForm({ target, saved }: { target: string; saved: Saved }) {
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-3">
           <label htmlFor={id("auto_merge")} className="font-medium">
-            {t("Auto-merge")}
+            {t("Auto-merge low-risk changes")}
           </label>
           <Switch id={id("auto_merge")} checked={!!autoMerge} disabled={autoMerge === undefined || allOff} onCheckedChange={setAutoMerge} />
         </div>

@@ -196,6 +196,8 @@ Only GitLab users with the Developer role (or higher) on the factory project can
 
 Each switch is on or off for one target or for all targets (`*`). A switch with no saved value is on, except `merge_all`. A saved off in either row wins.
 
+The Switches page groups the switches by part of the factory and gives each a plain name, for example "Resume after usage limit" for `retry`. Pointing at a name shows what the switch does while on and while off. The first switch of each row turns every switch of that row on or off. Turning it on leaves `merge_all` as it is and asks first when it would turn on `auto_merge` or `apply`.
+
 | Switch | When it is off |
 | --- | --- |
 | `new_runs` | No new run starts. The item stays `factory_ready` and starts when the switch is on again. |

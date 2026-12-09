@@ -64,7 +64,7 @@ test("the auto-merge toggle changes the target's auto_merge switch only on Save,
   vi.stubGlobal("fetch", f);
   renderWithQuery(<SettingsPage />);
   const api = await screen.findByRole("tabpanel", { name: "api" });
-  const toggle = within(api).getByRole("switch", { name: "Auto-merge" });
+  const toggle = within(api).getByRole("switch", { name: "Auto-merge low-risk changes" });
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   fireEvent.click(toggle);
   expect(f).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PUT" }));
@@ -78,7 +78,7 @@ test("Save leaves the auto_merge switch alone when the toggle did not change", a
   vi.stubGlobal("fetch", f);
   renderWithQuery(<SettingsPage />);
   const api = await screen.findByRole("tabpanel", { name: "api" });
-  await waitFor(() => expect(within(api).getByRole("switch", { name: "Auto-merge" }).getAttribute("aria-checked")).toBe("true"));
+  await waitFor(() => expect(within(api).getByRole("switch", { name: "Auto-merge low-risk changes" }).getAttribute("aria-checked")).toBe("true"));
   fireEvent.click(within(api).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(f).toHaveBeenCalledWith("/api/settings", expect.objectContaining({ method: "PUT" })));
   expect(f).not.toHaveBeenCalledWith("/api/settings", expect.objectContaining({ body: expect.stringContaining("autoMerge") }));
@@ -89,5 +89,5 @@ test("the auto-merge toggle is locked when the all-targets switch is off", async
   renderWithQuery(<SettingsPage />);
   const api = await screen.findByRole("tabpanel", { name: "api" });
   expect(await within(api).findByText("Off for all targets on the Switches page.")).toBeTruthy();
-  expect(within(api).getByRole("switch", { name: "Auto-merge" }).hasAttribute("disabled")).toBe(true);
+  expect(within(api).getByRole("switch", { name: "Auto-merge low-risk changes" }).hasAttribute("disabled")).toBe(true);
 });

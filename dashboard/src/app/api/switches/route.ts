@@ -16,11 +16,13 @@ export async function GET() {
 export async function PUT(req: Request) {
   const user = await controlUser(req);
   if (typeof user !== "string") return user;
-  const body = (await req.json().catch(() => undefined)) as { scope?: unknown; name?: unknown; on?: unknown } | undefined;
-  const { scope, name, on } = body ?? {};
+  // One switch as name, or several as names: the switch that turns a whole row on or off sends a list.
+  const body = (await req.json().catch(() => undefined)) as { scope?: unknown; name?: unknown; names?: unknown; on?: unknown } | undefined;
+  const { scope, name, names, on } = body ?? {};
+  const list: unknown[] = Array.isArray(names) ? names : [name];
   if (typeof scope !== "string" || !scopes().includes(scope)) return new Response("scope must be * or a target name", { status: 400 });
-  if (!SWITCHES.includes(name as SwitchName)) return new Response("unknown switch", { status: 400 });
+  if (!list.length || !list.every((n) => SWITCHES.includes(n as SwitchName))) return new Response("unknown switch", { status: 400 });
   if (typeof on !== "boolean") return new Response("on must be true or false", { status: 400 });
-  getDb().setSwitch(scope, name as SwitchName, on, user);
+  for (const n of list) getDb().setSwitch(scope, n as SwitchName, on, user);
   return new Response(null, { status: 204 });
 }

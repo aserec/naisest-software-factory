@@ -37,9 +37,19 @@ describe("/api/switches", () => {
     expect(getDb().events({}).events.at(-1)).toMatchObject({ type: "switch_change", data: { user: "ann", scope: "demo", name: "apply", on: false } });
   });
 
+  it("saves a list of switches for one scope, each with its own history event", async () => {
+    expect((await put({ scope: "demo", names: ["watcher", "improve"], on: false })).status).toBe(204);
+    const demo = getDb().switches("demo");
+    expect([demo.watcher, demo.improve, demo.retry]).toEqual([false, false, true]);
+    expect(getDb().switchChanges(2).map((c) => c.name).sort()).toEqual(["improve", "watcher"]);
+  });
+
   it("answers 400 for a scope that is not * or a target, an unknown switch, or a non-boolean", async () => {
     expect((await put({ scope: "nope", name: "apply", on: false })).status).toBe(400);
     expect((await put({ scope: "*", name: "nope", on: false })).status).toBe(400);
+    expect((await put({ scope: "*", names: ["apply", "nope"], on: false })).status).toBe(400);
+    expect((await put({ scope: "*", names: [], on: false })).status).toBe(400);
+    expect(getDb().switches("*").apply).toBe(true);
     expect((await put({ scope: "*", name: "apply", on: "no" })).status).toBe(400);
     expect((await put("not an object")).status).toBe(400);
   });
