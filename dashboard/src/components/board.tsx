@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { DIFF_RISK_MAX, STEPS, stepIndex } from "software-factory/run-events";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
@@ -157,6 +157,16 @@ function IconLink({ href, label, icon, danger }: { href: string; label: string; 
 
 const link = "font-medium outline-none after:absolute after:inset-0 after:rounded-lg";
 
+// The parts of a card's grey line that are there, with a dot between them. The board already names its target, so the line leaves it out.
+function dotted(parts: ReactNode[]) {
+  return parts.filter(Boolean).map((p, n) => (
+    <Fragment key={n}>
+      {n > 0 && " · "}
+      {p}
+    </Fragment>
+  ));
+}
+
 function Row({ item: i, now }: { item: BoardItem; now: number }) {
   const t = useT();
   const when = ago(i.updatedAt);
@@ -213,26 +223,13 @@ function Row({ item: i, now }: { item: BoardItem; now: number }) {
         {title}
       </div>
       <div className="truncate text-xs text-muted-foreground">
-        <span className="font-mono">{i.target}</span>
-        {i.step && ` · ${words(i.step)}`}
-        {i.round !== undefined && ` · ${t("round {n}", { n: i.round })}`}
-        {i.stateSince && (
-          <>
-            {" · "}
-            <time dateTime={i.stateSince}>
-              {t("{state} since {time}", { state: t(STATE[i.state]), time: at(i.stateSince) })}
-            </time>
-          </>
-        )}
-        {when && ` · ${when}`}
-        {i.resolvedAt && (
-          <>
-            {" · "}
-            <time dateTime={i.resolvedAt}>
-              {t(i.resolvedCount === 1 ? "Resolved once, last {time}" : "Resolved {n} times, last {time}", { n: i.resolvedCount ?? 0, time: at(i.resolvedAt) })}
-            </time>
-          </>
-        )}
+        {dotted([
+          i.step && words(i.step),
+          i.round !== undefined && t("round {n}", { n: i.round }),
+          i.stateSince && <time dateTime={i.stateSince}>{t("{state} since {time}", { state: t(STATE[i.state]), time: at(i.stateSince) })}</time>,
+          when,
+          i.resolvedAt && <time dateTime={i.resolvedAt}>{t(i.resolvedCount === 1 ? "Resolved once, last {time}" : "Resolved {n} times, last {time}", { n: i.resolvedCount ?? 0, time: at(i.resolvedAt) })}</time>,
+        ])}
       </div>
     </motion.li>
   );
@@ -314,15 +311,11 @@ function KanbanCard({ item: i, now }: { item: BoardItem; now: number }) {
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="truncate">
-          <span className="font-mono">{i.target}</span>
-          {i.step && ` · ${words(i.step)}`}
-          {i.round !== undefined && ` · ${t("round {n}", { n: i.round })}`}
-          {i.stateSince && (
-            <>
-              {" · "}
-              <time dateTime={i.stateSince}>{t("{state} since {time}", { state: t(STATE[i.state]), time: at(i.stateSince) })}</time>
-            </>
-          )}
+          {dotted([
+            i.step && words(i.step),
+            i.round !== undefined && t("round {n}", { n: i.round }),
+            i.stateSince && <time dateTime={i.stateSince}>{t("{state} since {time}", { state: t(STATE[i.state]), time: at(i.stateSince) })}</time>,
+          ])}
         </span>
         {/* relative z-10 lifts the buttons over the card's stretched title link. */}
         <span className="relative z-10 ml-auto flex shrink-0 gap-1">

@@ -107,7 +107,8 @@ test("a card shows its issue and PR numbers on the top line and the title on its
 test("a card shows the live step, the round and both risks", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([item({ run: "r1", step: "code-review", round: 2, risk: "low", mergeRisk: 3 })])));
   renderWithQuery(<Board />);
-  expect(await screen.findByText(/Code review · round 2/)).toBeTruthy();
+  // The board already names its project, so the card leaves the target out.
+  expect((await screen.findByText(/Code review · round 2/)).textContent).toBe("Code review · round 2");
   expect(screen.getByText("Triage risk low")).toBeTruthy();
   expect(screen.getByText("Merge risk 3/10, limit 4")).toBeTruthy();
 });
