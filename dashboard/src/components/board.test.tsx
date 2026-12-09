@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ago, duration } from "@/lib/utils";
-import { Board, ConflictsBadge, newlyWaiting, RiskPills, type BoardItem } from "./board";
+import { autoRefreshSeconds, Board, ConflictsBadge, newlyWaiting, RiskPills, type BoardItem } from "./board";
 import { json, renderWithPrefs, renderWithQuery } from "./test-utils";
 
 afterEach(() => {
@@ -409,4 +409,12 @@ test("every card links its issue, and its PR as soon as one exists, also mid-run
   expect(card("Fix login").getByRole("link", { name: "Open issue" }).getAttribute("href")).toBe("http://gl/7");
   expect(card("Add docs").getByRole("link", { name: "Open PR" }).getAttribute("href")).toBe("http://gl/mr/2");
   expect(card("Add docs").getByRole("link", { name: "Open issue" }).getAttribute("href")).toBe("http://gl/8");
+});
+
+test("the auto refresh runs every 120 seconds when the input is empty or not a positive number", () => {
+  for (const v of ["", "0", "-5", "abc"]) expect(autoRefreshSeconds(v)).toBe(120);
+});
+
+test("the auto refresh uses the seconds a person typed", () => {
+  expect(autoRefreshSeconds("30")).toBe(30);
 });

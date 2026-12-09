@@ -9,6 +9,7 @@ import { ChevronDown, GitPullRequest, Link2, Play, RefreshCw, Ticket } from "luc
 import { Badge } from "@/components/ui/badge";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Confirm } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
@@ -534,6 +535,34 @@ export function newlyWaiting(prev: BoardItem[], next: BoardItem[], t: T = transl
   });
 }
 
+// The board's own timer: a switch and the seconds between two fresh reads, kept in this browser. An empty input means 120.
+export const AUTO_REFRESH_DEFAULT_SECONDS = 120;
+export const autoRefreshSeconds = (input: string) => {
+  const n = Number.parseInt(input, 10);
+  return Number.isFinite(n) && n > 0 ? n : AUTO_REFRESH_DEFAULT_SECONDS;
+};
+function useAutoRefresh(refresh: () => void) {
+  const [on, setOn] = useState(false);
+  const [seconds, setSeconds] = useState("");
+  useEffect(() => {
+    setOn(localStorage.getItem("board.autoRefresh") === "1");
+    setSeconds(localStorage.getItem("board.autoRefreshSeconds") ?? "");
+  }, []);
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => latest.current(), autoRefreshSeconds(seconds) * 1000);
+    return () => clearInterval(t);
+  }, [on, seconds]);
+  return {
+    on,
+    seconds,
+    setOn: (v: boolean) => (setOn(v), localStorage.setItem("board.autoRefresh", v ? "1" : "0")),
+    setSeconds: (v: string) => (setSeconds(v), localStorage.setItem("board.autoRefreshSeconds", v)),
+  };
+}
+
 // The clock the card times count against; minutes are enough.
 function useNow() {
   const [now, setNow] = useState(Date.now);
@@ -553,6 +582,7 @@ export function Board({ target = "" }: { target?: string }) {
   // Skips the server's 5 s tracker cache, so a card just moved in the tracker shows now. On one project's board only that
   // project's tracker is read: every board read costs API points (compose.ts CACHE_MS), so reading the others saves nothing.
   const refresh = () => client.fetchQuery({ queryKey: ["board"], queryFn: () => loadBoard(true, target), staleTime: 0 }).catch(() => {});
+  const auto = useAutoRefresh(refresh);
   const [filter, setFilter] = useFilter();
   const now = useNow();
   const search = useRef<HTMLInputElement>(null);
@@ -587,7 +617,22 @@ export function Board({ target = "" }: { target?: string }) {
             onChange={(e) => setFilter({ q: e.target.value })}
             className="h-8 w-64 max-w-full rounded-md border border-input bg-background px-2.5 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
           />
-          <Button variant="outline" size="sm" className="ml-auto" disabled={board.isFetching} onClick={refresh}>
+          <label className="ml-auto flex items-center gap-2 text-muted-foreground">
+            <Switch size="sm" checked={auto.on} onCheckedChange={auto.setOn} aria-label={t("Refresh the board automatically")} />
+            {t("Auto refresh")}
+          </label>
+          <input
+            type="number"
+            min={1}
+            inputMode="numeric"
+            aria-label={t("Seconds between refreshes")}
+            placeholder={String(AUTO_REFRESH_DEFAULT_SECONDS)}
+            value={auto.seconds}
+            onChange={(e) => auto.setSeconds(e.target.value)}
+            className="h-8 w-20 rounded-md border border-input bg-background px-2.5 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+          />
+          <span className="text-muted-foreground">{t("s")}</span>
+          <Button variant="outline" size="sm" disabled={board.isFetching} onClick={refresh}>
             <RefreshCw className={cn(board.isFetching && "motion-safe:animate-spin")} />
             {t("Refresh")}
           </Button>

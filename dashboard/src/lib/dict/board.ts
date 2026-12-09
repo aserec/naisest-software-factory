@@ -1,11 +1,19 @@
 // Spanish and German for this part of the dashboard, keyed by the English text. See ../i18n.ts.
 const dict: { es: Record<string, string>; de: Record<string, string> } = {
   es: {
+    "Refresh the board automatically": "Refrescar el tablero automáticamente",
+    "Auto refresh": "Refresco automático",
+    "Seconds between refreshes": "Segundos entre refrescos",
+    "s": "s",
     "The issue's last comment says what it waits for.": "El último comentario del issue dice a qué espera.",
     "Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.":
       "Esperando al límite de uso o a la red. El paso se pausó y la fábrica lo reintenta cada hora. El último comentario del issue dice cuál de los dos.",
   },
   de: {
+    "Refresh the board automatically": "Board automatisch aktualisieren",
+    "Auto refresh": "Automatisch aktualisieren",
+    "Seconds between refreshes": "Sekunden zwischen Aktualisierungen",
+    "s": "s",
     "The issue's last comment says what it waits for.": "Der letzte Kommentar im Issue sagt, worauf es wartet.",
     "Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.":
       "Wartet auf das Nutzungslimit oder das Netzwerk. Der Schritt pausiert, und die Fabrik versucht es jede Stunde erneut. Der letzte Kommentar im Issue sagt, worauf.",
