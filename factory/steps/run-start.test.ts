@@ -30,10 +30,12 @@ test("a start needs the ready state read live, not only the event", () => {
   expect(decideStart(e, { actorTrusted: true, runningInRepo: 0 })).toEqual({ start: false, reason: "not-ready" });
 });
 
-test("a ticket in needs approval holds no run slot: running, waiting and stopped do", async () => {
+test("only running and stopped tickets hold a run slot: waiting and needs approval do not", async () => {
   const states: Record<string, string[]> = { running: ["1"], waiting: ["2"], stopped: ["3"], needs_approval: ["4", "5"] };
-  const ctx = { tracker: { list: async (s: string) => states[s] ?? [] } } as any;
-  expect(await activeRuns(ctx)).toBe(3);
+  const ctx = { tracker: { list: async (s: string) => (states[s] ?? []).map((ref) => ({ ref })) } } as any;
+  expect(await activeRuns(ctx)).toBe(2);
+  // A ticket the poll resumed this tick counts once, also when its state already says running.
+  expect(await activeRuns(ctx, ["2", "1"])).toBe(3);
 });
 
 test("a ticket with an open blocker does not start; the reason names it", () => {

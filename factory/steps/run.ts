@@ -42,10 +42,13 @@ export function decideStart(e: FactoryEvent, ctx: { actorTrusted: boolean; state
   return { start: true };
 }
 
-// Tickets in the repo that hold a run slot. needs_approval does not: the factory's work is done, and a person's change request sets it ready again.
-export async function activeRuns(ctx: StepContext): Promise<number> {
-  const lists = await Promise.all(ACTIVE_STATES.filter((s) => s !== "needs_approval").map((s) => ctx.tracker.list(s)));
-  return lists.reduce((n, l) => n + l.length, 0);
+// Tickets in the repo that hold a run slot: the runs at work, running or stopped. A waiting run does no work, so it holds
+// none and never keeps a new ticket out; it resumes once a slot is free. needs_approval holds none: the factory's work is
+// done, and a person's change request sets it ready again.
+// also: tickets the caller started or resumed already, whose state does not say running yet. Each ticket counts once.
+export async function activeRuns(ctx: StepContext, also: TicketRef[] = []): Promise<number> {
+  const lists = await Promise.all((["running", "stopped"] as const).map((s) => ctx.tracker.list(s)));
+  return new Set([...lists.flat().map((t) => t.ref), ...also]).size;
 }
 // How long a dashboard restart owns the ready the factory set for it (readyActor).
 export const RESTART_MS = 15 * 60_000;
@@ -262,8 +265,8 @@ export async function resume(ctx: StepContext, ref: TicketRef, buildRun: string)
   if (state !== "waiting" && state !== "stopped") return noStart("not-waiting");
   const point = continuePoint(ctx, ref, buildRun);
   if ("why" in point) return block(`The factory could not resume this run: ${point.why}. Add factory_ready to start again.`);
-  // This ticket is waiting, so it is one of the active runs already.
-  if ((await activeRuns(ctx)) - 1 >= maxRuns(ctx)) return noStart("repo-full");
+  // A stopped ticket holds a slot already; a waiting one does not.
+  if ((await activeRuns(ctx)) - (state === "stopped" ? 1 : 0) >= maxRuns(ctx)) return noStart("repo-full");
   await ctx.ci.restoreRun(buildRun);
   return continueAt(ctx, ref, point.at, { fromPipeline: buildRun, sessionId: point.sessionId });
 }

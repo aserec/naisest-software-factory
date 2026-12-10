@@ -37,12 +37,23 @@ test("retry leaves a run alone while its own job waits for the network", async (
   expect(await resumeWaiting(ctx)).toEqual([]);
   expect(ctx.world.tracker.tickets.get("9")!.state).toBe("waiting");
 });
-// Waiting and other active runs hold their slots.
-test("poller starts nothing while the repo already has 2 active runs", async () => {
+// Only runs at work hold slots: a waiting run does no work, so it does not keep a new ticket out.
+test("poller starts nothing while the repo already has 2 runs at work", async () => {
   const err = vi.spyOn(console, "error").mockImplementation(() => {});
-  expect(await pollReady(fakeCtx({ ready: [3], running: 1, waiting: [{ iid: 9, sessionId: "s9" }] }))).toEqual([]);
-  expect(err).toHaveBeenCalledWith(expect.stringMatching(/^1 ready ticket\(s\) wait: 2 runs are active/));
+  expect(await pollReady(fakeCtx({ ready: [3], running: 2 }))).toEqual([]);
+  expect(err).toHaveBeenCalledWith(expect.stringMatching(/^1 ready ticket\(s\) wait: 2 runs are at work/));
   err.mockRestore();
+});
+// A run this tick resumed or started again still shows waiting or ready, yet takes a slot.
+test("poller counts the runs this tick resumed or started again against the limit", async () => {
+  expect(await pollReady(fakeCtx({ ready: [3], running: 1, waiting: [{ iid: 9, sessionId: "s9" }] }), ["9"])).toEqual([]);
+});
+test("retry resumes no more waiting runs than the slots the tick left free", async () => {
+  const ctx = fakeCtx({ waiting: [{ iid: 8, sessionId: "s8" }, { iid: 9, sessionId: "s9" }], running: 0, ready: [3] });
+  expect(await resumeWaiting(ctx, ["3"])).toHaveLength(1);
+});
+test("poller starts a ready ticket while waiting runs fill the limit", async () => {
+  expect(await pollReady(fakeCtx({ ready: [3], running: 1, waiting: [{ iid: 9, sessionId: "s9" }, { iid: 10, sessionId: "s10" }] }))).toEqual(["3"]);
 });
 // Anyone who can comment could write the waiting line. Only the bot's own note counts.
 test("retry ignores a waiting note not written by the bot and blocks the work item", async () => {
@@ -60,7 +71,8 @@ test("poller skips a ticket while a ticket that blocks it is still open", async 
   expect(await pollReady(ctx)).toEqual(["4"]);
   expect(err).toHaveBeenCalledWith("Ticket 3 waits: blocked by 7, still open");
   ctx.world.tracker.blockers.set("3", []);
-  expect(await pollReady(ctx, ["4"])).toEqual(["3"]);
+  ctx.world.tracker.tickets.get("4")!.state = "done"; // 4's run is over, so its slot is free again
+  expect(await pollReady(ctx)).toEqual(["3"]);
   err.mockRestore();
 });
 // An epic is split into sub-tickets: those are the work, so a ready epic never takes a slot.

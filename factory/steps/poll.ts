@@ -27,13 +27,13 @@ export async function pollReady(ctx: StepContext, skip: TicketRef[] = []): Promi
     if (waiting) console.error(`${waiting} ready ticket(s) wait: the 5-hour usage limit is used up until ${five.resetsAt}`);
     return [];
   }
-  const active = await activeRuns(ctx);
+  const active = await activeRuns(ctx, skip); // skip: the runs this tick started or resumed already
   const limit = maxRuns(ctx);
   const free = limit - active;
   if (free <= 0) {
     // stderr, so local-factory.sh's list stays clean; a stall must not look like a hang in its log.
     const waiting = (await startable(ctx)).length;
-    if (waiting) console.error(`${waiting} ready ticket(s) wait: ${active} runs are active (running, waiting or stopped), the limit is ${limit}`);
+    if (waiting) console.error(`${waiting} ready ticket(s) wait: ${active} runs are at work (running or stopped), the limit is ${limit}`);
     return [];
   }
   // A pending restart owns its ticket: handleRequests starts it, also after a failed start.

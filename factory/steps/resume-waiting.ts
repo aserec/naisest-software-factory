@@ -9,10 +9,9 @@ import { activeRuns, applyOutcome, block, maxRuns } from "./run";
 // `skip`: tickets whose run is alive or that this poll started already.
 export async function resumeWaiting(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
   if (!(await switchOn(ctx, "retry"))) return [];
-  // A waiting run holds its slot but does no work. Only the runs at work (running, stopped) and the ones this poll resumes
-  // count against the limit: counting the waiting runs too, 3 waiting runs over a limit of 2 never resumed.
+  // Only the runs at work (activeRuns), the ones this tick started already (skip) and the ones it resumes here count against the limit.
   const waiting = await ctx.tracker.list("waiting");
-  let working = (await activeRuns(ctx)) - waiting.length;
+  let working = await activeRuns(ctx, skip);
   const started: TicketRef[] = [];
   for (const { ref } of waiting) {
     if (working >= maxRuns(ctx)) break;
