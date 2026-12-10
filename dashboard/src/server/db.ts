@@ -37,6 +37,8 @@ export interface SwitchChange { at: string; user: string; name: SwitchName; scop
 /** A message in the chat of a page (path). author: a username or "agent". plan: the plan the message proposes. */
 export interface ChatMessage { seq: number; path: string; author: string; at: string; text: string; plan?: AgentPlan }
 
+// A target's poll tick that threw: its error, when it failed, and when the next poll comes.
+export interface PollFailure { error: string; at: string; retryAt: string }
 export interface Db {
   addEvents(events: RunEvent[]): number;
   events(q: { run?: string; after?: number; limit?: number }): { events: (RunEvent & { seq: number })[]; cursor: number };
@@ -93,6 +95,10 @@ export interface Db {
   factoryPolling(target: string, since?: string): void;
   /** When the poll tick in progress of each target started; a target not polling is left out. */
   factoriesPolling(): Record<string, string>;
+  /** The target's last poll tick threw (its error, and when the next poll comes), or ended without an error (undefined). */
+  pollFailed(target: string, failed?: { error: string; retryAt: string }): void;
+  /** Each target whose last poll tick threw; a target whose last tick worked is left out. */
+  pollFailures(): Record<string, PollFailure>;
   /** The user's saved preferences as stored, {} when none. Checked by preferences.ts, not here. */
   preferences(user: string): Record<string, unknown>;
   setPreferences(user: string, prefs: Record<string, unknown>): void;
@@ -132,6 +138,7 @@ CREATE TABLE IF NOT EXISTS dispatches (
 CREATE INDEX IF NOT EXISTS dispatches_pending ON dispatches (target, done_at, at);
 CREATE TABLE IF NOT EXISTS factory_seen (target TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS factory_polling (target TEXT PRIMARY KEY, since TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS factory_poll_failed (target TEXT PRIMARY KEY, error TEXT NOT NULL, at TEXT NOT NULL, retry_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS imported_jobs (job TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS preferences (user TEXT PRIMARY KEY, data TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (target TEXT PRIMARY KEY, data TEXT NOT NULL, user TEXT NOT NULL, at TEXT NOT NULL);
@@ -477,6 +484,13 @@ export function openDb(path: string): Db {
     },
 
     factoriesPolling: () => Object.fromEntries((stmt("SELECT target, since FROM factory_polling").all() as Row[]).map((r) => [r.target as string, r.since as string])),
+
+    pollFailed(target, failed) {
+      if (failed) stmt("INSERT INTO factory_poll_failed (target, error, at, retry_at) VALUES (?, ?, ?, ?) ON CONFLICT (target) DO UPDATE SET error = excluded.error, at = excluded.at, retry_at = excluded.retry_at").run(target, failed.error, new Date().toISOString(), failed.retryAt);
+      else stmt("DELETE FROM factory_poll_failed WHERE target = ?").run(target);
+    },
+
+    pollFailures: () => Object.fromEntries((stmt("SELECT target, error, at, retry_at FROM factory_poll_failed").all() as Row[]).map((r) => [r.target as string, { error: r.error as string, at: r.at as string, retryAt: r.retry_at as string }])),
 
     chat(path, limit) {
       const rows = db.prepare("SELECT * FROM (SELECT * FROM chat_messages WHERE path = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq").all(path, limit) as Row[];

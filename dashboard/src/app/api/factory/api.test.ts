@@ -97,6 +97,16 @@ describe("GET /api/factory/control", () => {
     expect(polling("2026-11-12T07:00:01Z")).toBe(false);
   });
 
+  it("keeps a target's failed poll, with its error and next poll, until a poll ends without failing", async () => {
+    const end = (failed?: unknown) => postPolling(new Request("http://x/api/factory/polling", { method: "POST", headers: auth, body: JSON.stringify({ target: "t", on: false, ...(failed !== undefined && { failed }) }) }));
+    const status = () => factoryStatus(["t"], getDb().factoriesSeen(), new Date(), getDb().factoriesPolling(), getDb().pollFailures())[0].pollFailed;
+    expect((await end({ error: "API rate limit exceeded", retryAt: "2026-11-12T07:01:00Z" })).status).toBe(200);
+    expect(status()).toMatchObject({ error: "API rate limit exceeded", retryAt: "2026-11-12T07:01:00Z" });
+    expect((await end({ error: 3 })).status).toBe(400);
+    await end();
+    expect(status()).toBeUndefined();
+  });
+
   it("sends the plan's usage windows from the newest usage event that has them, so the poller can hold new runs", async () => {
     const limits = { fiveHour: { used: 1.01, resetsAt: "2026-12-02T16:40:00.000Z" }, sevenDay: { used: 0.47, resetsAt: "2026-12-06T08:00:00.000Z" } };
     const usage = { role: "author", model: "m", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: 1 };

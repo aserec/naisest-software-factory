@@ -89,10 +89,13 @@ export async function main(ctx?: StepContext) {
   console.log(list.join(" "));
 }
 
+const POLL_EVERY_MS = 60_000;
+
 // One poll: the work of the minute, in this order.
 async function tick(ctx: StepContext, idle = false, alive: TicketRef[] = []) {
   takeSnapshot(ctx); // one read of the dashboard for the whole tick
   await ctx.dashboard.polling(ctx.target.name, true);
+  let failed: { error: string; retryAt: string } | undefined;
   try {
     // Cancelled stops first, so a restart never meets the running state of a cancelled run.
     console.log(`Stopped tickets whose pipeline the dashboard cancelled: ${(await finishCancelledStops(ctx, idle, alive)).join(", ") || "none"}`);
@@ -124,8 +127,12 @@ async function tick(ctx: StepContext, idle = false, alive: TicketRef[] = []) {
     const switched = await resumeSwitchedOff(ctx, handled);
     console.log(`Resumed runs a switch stopped: ${switched.join(", ") || "none"}`);
     console.log(`Resumed runs on a confirmed Teams resume: ${(await resumeRelayed(ctx, [...handled, ...switched])).join(", ") || "none"}`);
+  } catch (e) {
+    // The dashboard shows the error and counts down to the next poll: local-factory.sh and the CI schedule poll each target every minute.
+    failed = { error: errText(e), retryAt: new Date(Date.now() + POLL_EVERY_MS).toISOString() };
+    throw e;
   } finally {
-    await ctx.dashboard.polling(ctx.target.name, false);
+    await ctx.dashboard.polling(ctx.target.name, false, failed);
     await ctx.dashboard.flush(); // send() only queues: the restart's run_end must go out before the process ends
   }
 }

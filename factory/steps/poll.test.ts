@@ -297,6 +297,27 @@ test("a ready request for a deleted GitHub issue is refused", async () => {
   expect(await handleReadyRequests(ctx)).toEqual([]);
   expect(dash.done).toEqual([["q326", "refused"]]);
 });
+// The dashboard shows a failed poll with its error and counts down to the next one, a minute later. A poll that works clears it.
+test("a poll that fails tells the dashboard the error and when the next poll comes; one that works says it did not fail", async () => {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const calls: [boolean, { error: string; retryAt: string } | undefined][] = [];
+  const ctx = stoppedCtx([]);
+  ctx.dashboard = { ...fakeDashboard(), polling: async (_t: string, on: boolean, failed?: { error: string; retryAt: string }) => void calls.push([on, failed]) };
+  try {
+    await main(ctx);
+    expect(calls).toEqual([[true, undefined], [false, undefined]]);
+    calls.length = 0;
+    ctx.tracker.listClosed = async () => { throw new Error("GitHub GET /repos/a/b/issues failed with status 403: API rate limit exceeded"); };
+    await expect(main(ctx)).rejects.toThrow("rate limit");
+    const failed = calls.at(-1)![1]!;
+    expect(calls.at(-1)![0]).toBe(false);
+    expect(failed.error).toContain("API rate limit exceeded");
+    expect(Date.parse(failed.retryAt) - Date.now()).toBeGreaterThan(50_000);
+    expect(Date.parse(failed.retryAt) - Date.now()).toBeLessThanOrEqual(60_000);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 // The local factory polls with --list only. Set to Ready must still reach the tracker there, and print just the ticket.
 test("the --list poll sets a requested ticket ready and lists it to run", async () => {
   vi.stubEnv("FACTORY_SCHEDULE", "poll");

@@ -229,6 +229,16 @@ test("a waiting card counts down to the factory's next try, and says when the tr
   expect((await card("No time")).queryByText(/Next try/)).toBeNull();
 });
 
+test("a target whose last poll failed says so, counts down to the next poll, and shows the error on one line", async () => {
+  const error = 'HttpError: GitHub GET /repos/a/b/issues failed with status 403: {\n\t"message": "API rate limit exceeded"}';
+  const status = [{ target: "api", down: false, polling: false, pollFailed: { error, at: "2026-01-01T10:00:00Z", retryAt: new Date(Date.now() + 45_000).toISOString() } }, { target: "web", down: false, polling: false }];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).includes("/api/factory-status") ? json(status) : json([]))));
+  renderWithQuery(<Board />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toMatch(/^api: the last poll failed\. Next try in 0:4[45]HttpError: GitHub GET \/repos\/a\/b\/issues failed with status 403: \{ "message": "API rate limit exceeded"\}$/);
+  expect(within(alert).getByText(/^HttpError/).title).toBe(error);
+});
+
 test("clicking a waiting group's name hides its cards and keeps its count; a second click shows them again", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
   renderWithQuery(<Board />);
