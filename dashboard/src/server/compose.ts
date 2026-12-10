@@ -10,8 +10,8 @@ import { readTargets, type CodeHostKey, type TargetInfo, type TrackerKey } from 
 
 // One GitHub board read cost 35 GraphQL points at 441 cards (2026-11-10): at 15 s the dashboard alone spent about 8400
 // of the token's 5000 points an hour, and the factory's polls failed on the same budget. Now a read asks only the
-// factory's columns and each card's column, 1 point a board, and the details at most every 30 s (github-tracker.ts
-// DETAILS_MS): about 2000 points an hour for two boards at 5 s, and none while no page is shown.
+// factory's columns and each card's column, 1 point a board, and the details, blockers included, at most every 2 minutes
+// (github-tracker.ts DETAILS_MS): under 2000 points an hour for two boards at 5 s, and none while no page is shown.
 export const CACHE_MS = 5_000;
 // A page polls every 5 s while it is shown (board.tsx useBoard), so a board this old means nobody watched: a page that comes back waits for a new read.
 const STALE_MS = 15_000;

@@ -94,7 +94,22 @@ it("says a PR has a failed check when its newest commit's checks failed or error
   expect(rows.map((r) => r.checksFailed)).toEqual([true, true, false, false, false]);
 });
 
-it("gives an open ready issue the open issues that block it, from a label or a board, and leaves it unknown when the read fails", async () => {
+it("reads a board card's blockers in the details query, with no REST call per card", async () => {
+  vi.stubEnv("GITHUB_API_URL", "");
+  const blocked = (c: ReturnType<typeof card>, nodes: { state: string; url: string }[]) => ({ ...c, content: { ...c.content, blockedBy: { nodes } } });
+  const f = vi.fn(async (url: string) => {
+    if (!url.endsWith("/graphql")) throw new Error(`no REST read expected: ${url}`);
+    return graphql([
+      blocked(card("o/r", 5, "Factory: Ready"), [{ state: "OPEN", url: "https://github.com/o/r/issues/2" }, { state: "CLOSED", url: "https://github.com/o/r/issues/3" }]),
+      card("o/r", 6, "Factory: Ready"),
+      blocked(card("o/r", 7, "Factory: Running"), [{ state: "OPEN", url: "https://github.com/o/r/issues/2" }]),
+    ]);
+  }) as unknown as typeof fetch;
+  const rows = await makeGitHubTracker(f).rows([target("a", "o/r", 2)]);
+  expect(["5", "6", "7"].map((t) => rows.find((r) => r.ticket === t)!.blockedBy)).toEqual([["https://github.com/o/r/issues/2"], [], undefined]);
+});
+
+it("gives an open ready labeled issue the open issues that block it, and leaves it unknown when the read fails", async () => {
   vi.stubEnv("GITHUB_API_URL", "");
   const seed: Seed[] = [{ ticket: "5", title: "A", state: "ready" }, { ticket: "6", title: "B", state: "ready" }, { ticket: "7", title: "C", state: "running" }];
   const base = fakeGitHub(seed);
@@ -104,10 +119,8 @@ it("gives an open ready issue the open issues that block it, from a label or a b
     if (url.includes("/dependencies/")) throw new Error(`no blocker read expected: ${url}`);
     return base(url, init);
   }) as unknown as typeof fetch;
-  for (const project of [undefined, 2]) {
-    const rows = await makeGitHubTracker(f).rows([target("a", "o/r", project)]);
-    expect(["5", "6", "7"].map((t) => rows.find((r) => r.ticket === t)!.blockedBy)).toEqual([["https://github.com/o/r/issues/2"], undefined, undefined]);
-  }
+  const rows = await makeGitHubTracker(f).rows([target("a", "o/r")]);
+  expect(["5", "6", "7"].map((t) => rows.find((r) => r.ticket === t)!.blockedBy)).toEqual([["https://github.com/o/r/issues/2"], undefined, undefined]);
 });
 
 it("reads each card's column on every read and its details at most every DETAILS_MS, or at once when fresh", async () => {

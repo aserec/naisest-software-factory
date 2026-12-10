@@ -24,7 +24,9 @@ const labelsView = (labels: string[]) => ({ risk: triageRisk(labels), owner: fac
 
 // A card's column, open or closed, and title: each board read asks only this, for 1 GraphQL point. Its details (risk,
 // PR, blockers) cost more and change less, so they are read at most every DETAILS_MS, and never for a Done card.
-export const DETAILS_MS = 30_000;
+// 2 minutes, not 30 s: the labeled issues' blockers are one REST call per ready card, and the dashboard's token shares
+// its account's 5000 REST calls an hour with the factory's (2026-12-08: the board alone spent about 7700 an hour).
+export const DETAILS_MS = 120_000;
 const col = (s: FactoryState) => `"factory: ${s.replace(/_/g, " ")}"`; // GitHub's filter ignores case
 const ACTIVE = "status:" + STATES.filter((s) => s !== "done").map(col).join(",");
 const DONE = `status:${col("done")} updated:>@today-7d`;
@@ -86,21 +88,23 @@ export function makeGitHubTracker(fetchFn: typeof fetch = fetch, now: () => numb
   }
 
   // The details of every card outside Done, by url: risk, open PR, and the blockers of an open ready one.
+  // The blockers come in the same query: first 10 is enough for a ticket, and a REST call per card spent the REST budget.
   async function boardDetails(token: string, owner: string, number: number) {
     const out = new Map<string, Details>();
     for (let after: string | null = null; ;) {
       const items: any = projectOf(await graphql(
         token,
         // first: 25, not 100: GitHub prices a query by its page sizes, nested ones multiplied, so this costs 2 points, not 7.
-        `query($owner: String!, $n: Int!, $q: String!, $after: String) { repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $n) { items(first: 25, after: $after, query: $q) { pageInfo { hasNextPage endCursor } nodes { ${CARD} labels(first: 20) { nodes { name } } closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { url mergeable mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } } } } } } } }`,
+        `query($owner: String!, $n: Int!, $q: String!, $after: String) { repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $n) { items(first: 25, after: $after, query: $q) { pageInfo { hasNextPage endCursor } nodes { ${CARD} labels(first: 20) { nodes { name } } blockedBy(first: 10) { nodes { state url } } closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { url mergeable mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } } } } } } } }`,
         { owner, n: number, q: ACTIVE, after },
       ), owner, number).items;
-      await Promise.all(items.nodes.map(async (n: any) => {
+      for (const n of items.nodes) {
         const c = n.content;
-        if (c?.url === undefined) return;
+        if (c?.url === undefined) continue;
         const ready = c.state === "OPEN" && n.fieldValueByName && columnState(n.fieldValueByName.name) === "ready";
-        out.set(c.url, { ...labelsView((c.labels?.nodes ?? []).map((l: { name: string }) => l.name)), ...changeOfPrs(c.closedByPullRequestsReferences?.nodes ?? []), blockedBy: ready ? await blockers(token, c.url).catch(() => undefined) : undefined });
-      }));
+        const blockedBy = ready ? (c.blockedBy?.nodes ?? []).filter((i: { state: string }) => i.state === "OPEN").map((i: { url: string }) => i.url) : undefined;
+        out.set(c.url, { ...labelsView((c.labels?.nodes ?? []).map((l: { name: string }) => l.name)), ...changeOfPrs(c.closedByPullRequestsReferences?.nodes ?? []), blockedBy });
+      }
       if (!items.pageInfo.hasNextPage) return out;
       after = items.pageInfo.endCursor;
     }
