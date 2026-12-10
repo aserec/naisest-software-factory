@@ -13,7 +13,8 @@ import { MergeProblems } from "./merge-problems";
 import type { RunEvent } from "software-factory/run-events";
 import type { FileLink } from "@/server/compose";
 import type { RunSummary, StateChange } from "@/server/db";
-import { labelState, needsApprovalAfterGreenGate, runView, waitingReason } from "@/server/run-view";
+import { labelState, needsApprovalAfterGreenGate, runView, waitingReason, waitingRetryAt } from "@/server/run-view";
+import { RetryCountdown } from "./retry-countdown";
 import type { BoardRow, FactoryState, Risk } from "@/server/seams";
 import { RiskPills } from "./board";
 import { STATE, STATE_TONE, TONE_INK } from "@/lib/state";
@@ -359,6 +360,7 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
         <section className="-mt-6 mb-6 rounded-lg border border-pill-warning-ink/20 bg-pill-warning px-4 py-3">
           <h2 className="font-medium text-pill-warning-ink">{t("Waiting because")}</h2>
           <p className="py-2 text-pretty">{waitingWhy}</p>
+          <RetryCountdown at={waitingRetryAt(data)} className="text-sm text-muted-foreground tabular-nums" />
         </section>
       )}
       {why.length > 0 && (

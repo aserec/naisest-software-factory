@@ -6,15 +6,14 @@ import { makeContext } from "../compose";
 import type { TicketRef } from "../seams";
 import { isMain, takeSnapshot, controls, type StepContext } from "./context";
 import { pollRequests, replyOnChanges } from "./requests";
-import { ACTIVE_STATES, activeRuns, maxRuns, mayStart, readyActor } from "./run";
+import { ACTIVE_STATES, activeRuns, limitResetAt, maxRuns, mayStart, readyActor } from "./run";
 import { endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns, resumeRelayed, resumeSwitchedOff } from "./poller";
 import type { CiRunner } from "../seams";
 import { resumeWaiting } from "./resume-waiting";
 
 const startable = async (ctx: StepContext) => (await ctx.tracker.list("ready")).filter((t) => !t.epic); // decideStart refuses an epic too
 // A plan window (5-hour or 7-day) is used up and has not reset yet.
-const limitSpent = (c: Awaited<ReturnType<typeof controls>>) =>
-  [c.limits?.fiveHour, c.limits?.sevenDay].some((w) => w && w.used >= 1 && Date.parse(w.resetsAt) > Date.now());
+const limitSpent = (c: Awaited<ReturnType<typeof controls>>) => limitResetAt(c.limits) !== undefined;
 
 // `skip`: tickets this poll started already (handleRequests).
 export async function pollReady(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {

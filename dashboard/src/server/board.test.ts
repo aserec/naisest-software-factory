@@ -31,6 +31,19 @@ test("a waiting card says what it waits for, from the factory's last change; a c
   expect(items.map((i) => i.waitingFor)).toEqual(["Waiting for the usage limit. New.", undefined]);
 });
 
+test("a waiting card carries the next try's time from the newest waiting change, and none once the run is no longer waiting", () => {
+  const db = openDb(":memory:");
+  const change = (id: string, at: string, data: { to: string; retryAt?: string }) => ({ id, run: "r1", at, target: "t", ticket: "1", type: "label_change" as const, data });
+  db.addEvents([
+    { id: "s1", run: "r1", at: "2026-01-01T09:00:00Z", target: "t", ticket: "1", type: "run_start", data: {} },
+    change("a", "2026-01-01T10:00:00Z", { to: "waiting", retryAt: "2026-01-01T10:10:00Z" }),
+    change("b", "2026-01-01T10:10:00Z", { to: "running" }),
+    change("c", "2026-01-01T10:20:00Z", { to: "waiting", retryAt: "2026-01-01T10:30:00Z" }),
+  ]);
+  expect(boardWithRuns([{ ...row, ticket: "1", state: "waiting" }], db, [], new Date())[0].retryAt).toBe("2026-01-01T10:30:00Z");
+  expect(boardWithRuns([{ ...row, ticket: "1", state: "running" }], db, [], new Date())[0].retryAt).toBeUndefined();
+});
+
 test("a waiting card from before the factory sent a reason says the run's step paused for the usage limit or the network", () => {
   const db = openDb(":memory:");
   const env = (id: string, at: string) => ({ id, run: "r1", at, target: "t", ticket: "1", step: "prepare-patch" });

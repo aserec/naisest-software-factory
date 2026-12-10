@@ -123,6 +123,14 @@ test("a run that waits for the usage limit tells the dashboard what it waits for
   const w = await runBuildJobs(fakeWorld({ jev1: { risk: "low" }, prepare: "limit" }));
   expect(eventsOfType(dash(w).events, "label_change").at(-1)?.data).toEqual({ to: "waiting", reason: "Waiting for the usage limit. The author agent reached its usage limit. The factory tries again every hour and continues this run." });
 });
+test("a run that waits for the usage limit tells the dashboard when the used-up window resets", async () => {
+  const w = fakeWorld({ jev1: { risk: "low" }, prepare: "limit" });
+  const run = w.harness.run;
+  const resetsAt = new Date(Date.now() + 3 * 3600_000).toISOString();
+  w.harness.run = async (job) => ({ ...(await run(job)), limits: { fiveHour: { used: 1, resetsAt }, sevenDay: { used: 0.4, resetsAt: new Date(Date.now() + 5 * 86400_000).toISOString() } } });
+  await runBuildJobs(w);
+  expect(eventsOfType(dash(w).events, "label_change").at(-1)?.data).toMatchObject({ to: "waiting", retryAt: resetsAt });
+});
 test("finish pipeline merges, waits for the develop pipeline and closes the work item", async () => {
   const w = await runFinishPipeline(fakeWorld({ mainPipeline: "success" }));
   expect(w.mainPipelineRef).toBe("develop");
@@ -521,10 +529,14 @@ test("a GitHub rate limit waits and tries the step again, and blocks after the t
   expect(waits).toEqual(["waiting 600000"]);
   expect(w.states).toEqual(["running"]);
   expect(w.workItemComments.at(-1)).toContain("Waiting for GitHub");
-  expect(eventsOfType(dash(w).events, "label_change").map((e) => e.data)).toEqual([
-    { to: "waiting", reason: "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10)." },
+  const changes = eventsOfType(dash(w).events, "label_change").map((e) => e.data);
+  expect(changes).toEqual([
+    { to: "waiting", reason: "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10).", retryAt: expect.any(String) },
     { to: "running" },
   ]);
+  // The dashboard counts down to the next try: 10 minutes after the wait began.
+  expect(Date.parse(changes[0].retryAt!) - Date.now()).toBeGreaterThan(9 * 60_000);
+  expect(Date.parse(changes[0].retryAt!) - Date.now()).toBeLessThanOrEqual(10 * 60_000);
   const write = new Error("GitHub POST /repos/acme/app/issues/128/comments failed with status 403: You have exceeded a secondary rate limit.");
   const graphql = new Error("GitHub GraphQL failed: API rate limit already exceeded for user ID 1.");
   const v = fakeWorld();

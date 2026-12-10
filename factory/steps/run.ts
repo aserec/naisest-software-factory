@@ -9,7 +9,7 @@ import type { PausableStep } from "../record";
 import { conversation, md, waitingText, type Read } from "../conversation";
 import { errText } from "../errors";
 import { STOP_COMMAND } from "../inbox-file";
-import { STEPS } from "../run-events";
+import { STEPS, type UsageLimits } from "../run-events";
 import type { ChangeRef, FactoryEvent, FactoryState, PersonRef, Ticket, TicketRef } from "../seams";
 import type { FactoryCommands } from "../types";
 import { startStep } from "./with-step";
@@ -18,6 +18,11 @@ import { NEXT, ENDED, controls, facts, person, save, ticketRef, type StepContext
 export const MAX_RUNS_PER_REPO = 2;
 // A target's own limit (targets/<name>.yml maxRuns): one whose runs share a fixed port must run alone.
 export const maxRuns = (ctx: Pick<StepContext, "target">): number => ctx.target.maxRuns ?? MAX_RUNS_PER_REPO;
+// When the plan's used-up windows (5-hour or 7-day) have all reset; undefined when none is used up now.
+export function limitResetAt(limits?: UsageLimits): string | undefined {
+  const spent = [limits?.fiveHour, limits?.sevenDay].filter((w) => w && w.used >= 1 && Date.parse(w.resetsAt) > Date.now());
+  return spent.map((w) => w!.resetsAt).sort().at(-1);
+}
 // A ticket in one of these states already has a run. needs_info, blocked and done do not.
 export const ACTIVE_STATES: FactoryState[] = ["running", "waiting", "stopped", "needs_approval"];
 
@@ -130,7 +135,9 @@ export async function applyOutcome(ctx: StepContext, o: StepOutcome): Promise<St
       const ref = ticketRef(ctx);
       save(ctx, o.step, { ...(o.commands && { commands: o.commands }), sessionId: o.session, limit: true, ...(o.network && { network: true as const }) });
       const wait = waitingText(o.network);
-      await ctx.tracker.setState(ref, "waiting", `${wait.title}. ${wait.body}`);
+      // A usage-limit wait ends when the used-up window resets. A network wait has no set time: the next retry tries it.
+      const retryAt = o.network ? undefined : limitResetAt(ctx.limits ?? (await controls(ctx)).limits);
+      await ctx.tracker.setState(ref, "waiting", `${wait.title}. ${wait.body}`, retryAt);
       await conversation(ctx).write(ref, { kind: "waiting", run: ctx.ci.vars.run, ...(o.network && { network: true as const }) });
       return o;
     }

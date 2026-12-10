@@ -3,7 +3,7 @@ import { workItemKey } from "@/lib/utils";
 import type { Db } from "./db";
 import type { BoardRow } from "./seams";
 import type { TargetInfo } from "./targets";
-import { stepLimit, waitingReason } from "./run-view";
+import { stepLimit, waitingReason, waitingRetryAt } from "./run-view";
 
 // The ID of the local factory next to this dashboard, as local-factory.sh picks it: FACTORY_ID from .env, else the ID it
 // made in the repo's .cache. Undefined when there is neither.
@@ -38,6 +38,7 @@ export function boardWithRuns(items: BoardRow[], db: Db, targets: TargetInfo[], 
       // A person who moved the card by hand sent no label_change, so the factory's last change counts only when it matches the card's state.
       stateSince: change?.state === i.state ? change.at : undefined,
       waitingFor: i.state === "waiting" && r ? waitingReason(db.itemEvents(i, ["label_change", "step_end"]).filter((e) => e.run === r.run)) : undefined,
+      retryAt: i.state === "waiting" && r ? waitingRetryAt(db.itemEvents(i, ["label_change"]).filter((e) => e.run === r.run)) : undefined,
       round: r?.round, mergeRisk: r?.mergeRisk, mergeRiskMax: r?.mergeRiskMax, 
       // The tracker reads the open change now; the run's events fill in a merged change and what the tracker cannot tell yet.
       changeUrl: i.changeUrl ?? r?.changeUrl, conflicts: i.conflicts ?? r?.conflicts,

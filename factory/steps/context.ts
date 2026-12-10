@@ -24,6 +24,7 @@ import { applyOutcome, block, closedByPerson, doneBeforeResume, type Closed } fr
 import { withStep, type EndKind } from "./with-step";
 
 export interface StepContext {
+  limits?: UsageLimits; // the plan's usage windows from this job's newest agent result
   tracker: Tracker;
   codeHost: CodeHost;
   ci: CiRunner;
@@ -178,6 +179,7 @@ export async function agent(ctx: StepContext, role: Role, choice: RoleChoice, jo
   const onToolCall = role === "author" ? (c: ToolCall) => void emit(ctx, "tool_call", c, { parent: ctx.stepEvent }) : undefined;
   const r = await ctx.harnesses[choice.harness].run({ ...job, ...(box ? { inbox: box } : {}), ...(onToolCall ? { onToolCall } : {}), role, model: modelChoice(choice, ctx.seams) });
   emit(ctx, "usage", { role, model: choice.model, input: r.tokens.input, output: r.tokens.output, cacheRead: r.tokens.cacheRead, cacheWrite: r.tokens.cacheWrite, costUsd: r.costUsd, contextTokens: r.contextTokens, ...(r.limits && { limits: r.limits }) });
+  if (r.limits) ctx.limits = r.limits;
   const t = ctx.record.tokens ?? { input: 0, output: 0 };
   ctx.record = {
     ...ctx.record,
@@ -309,7 +311,7 @@ async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepC
       // The same outage can break these writes too: the wait and the next try still happen.
       const quiet = (p: Promise<void>) => p.catch((err) => console.error(`While waiting: ${errText(err)}`));
       await quiet(conversation(ctx).write(ref, { kind: "networkWait", text }));
-      await quiet(ctx.tracker.setState(ref, "waiting", `${wait.title}. ${why}`));
+      await quiet(ctx.tracker.setState(ref, "waiting", `${wait.title}. ${why}`, new Date(Date.now() + wait.ms).toISOString()));
       await ctx.sleep(wait.ms);
       await quiet(ctx.tracker.setState(ref, "running"));
     }
@@ -326,9 +328,9 @@ function watch(ctx: StepContext): void {
   if (WATCHED in tracker) return; // a test may run every step on one context
   ctx.tracker = Object.assign(Object.create(tracker) as Tracker, {
     [WATCHED]: true,
-    setState: async (ref: TicketRef, state: FactoryState, reason?: string) => {
+    setState: async (ref: TicketRef, state: FactoryState, reason?: string, retryAt?: string) => {
       await tracker.setState(ref, state);
-      emit(ctx, "label_change", { to: state, ...(reason && { reason }) });
+      emit(ctx, "label_change", { to: state, ...(reason && { reason }), ...(retryAt && { retryAt }) });
     },
   });
   ctx.judge = Object.assign(Object.create(judge) as Judge, {

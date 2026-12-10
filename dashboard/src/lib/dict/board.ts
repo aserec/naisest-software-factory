@@ -8,6 +8,8 @@ const dict: { es: Record<string, string>; de: Record<string, string> } = {
     "Seconds between refreshes": "Segundos entre refrescos",
     "s": "s",
     "The issue's last comment says what it waits for.": "El último comentario del issue dice a qué espera.",
+    "Next try in {time}": "Próximo intento en {time}",
+    "Next try due now": "El próximo intento toca ya",
     "Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.":
       "Esperando al límite de uso o a la red. El paso se pausó y la fábrica lo reintenta cada hora. El último comentario del issue dice cuál de los dos.",
   },
@@ -19,6 +21,8 @@ const dict: { es: Record<string, string>; de: Record<string, string> } = {
     "Seconds between refreshes": "Sekunden zwischen Aktualisierungen",
     "s": "s",
     "The issue's last comment says what it waits for.": "Der letzte Kommentar im Issue sagt, worauf es wartet.",
+    "Next try in {time}": "Nächster Versuch in {time}",
+    "Next try due now": "Nächster Versuch ist jetzt fällig",
     "Waiting for the usage limit or the network. The step paused, and the factory tries again every hour. The issue's last comment says which one.":
       "Wartet auf das Nutzungslimit oder das Netzwerk. Der Schritt pausiert, und die Fabrik versucht es jede Stunde erneut. Der letzte Kommentar im Issue sagt, worauf.",
   },

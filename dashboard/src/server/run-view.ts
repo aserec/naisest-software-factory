@@ -106,6 +106,12 @@ export function waitingReason(events: RunEvent[]): string | undefined {
   return events.some((e) => e.type === "step_end" && e.data.outcome === "waiting" && e.at >= change.at) ? PAUSED_STEP : undefined;
 }
 
+// When the factory next tries a waiting run: the retryAt of its newest label_change, while that change set waiting.
+export function waitingRetryAt(events: RunEvent[]): string | undefined {
+  const change = eventsOfType(events, "label_change").at(-1);
+  return change && labelState(change.data.to) === "waiting" ? change.data.retryAt : undefined;
+}
+
 // GitHub's message when a call is refused for the budget. The same words as the factory's retry.
 const RATE_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
 

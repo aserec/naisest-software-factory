@@ -72,7 +72,8 @@ export const EVENT_DATA = {
   // conflicts: the change does not merge cleanly into the base branch. A conflict round sends it; a later decision clears it on the dashboard.
   change_state: z.object({ conflicts: z.boolean() }),
   // reason: what a waiting work item waits for, as its comment says it. Its first sentence is its title, the board's short form. Older events have none.
-  label_change: z.object({ from: z.string().optional(), to: z.string(), reason: field.optional() }),
+  // retryAt: when the factory next tries a waiting run, for the dashboard's countdown. None when no time is known.
+  label_change: z.object({ from: z.string().optional(), to: z.string(), reason: field.optional(), retryAt: z.string().optional() }),
   usage: z.object({
     role: z.string(),
     model: z.string(),

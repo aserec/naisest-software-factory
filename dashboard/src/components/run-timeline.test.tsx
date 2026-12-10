@@ -253,6 +253,14 @@ test("a waiting run says at the top what it waits for, in the factory's whole me
   expect(heading.nextElementSibling?.textContent).toBe(reason);
 });
 
+test("a waiting run counts down to the factory's next try, in hours once it is an hour or more away", async () => {
+  const later = new Date(Date.now() + (2 * 3600 + 5 * 60 + 30) * 1000).toISOString();
+  stream([...events, ev("label_change", "06", { data: { to: "waiting", reason: "Waiting for the usage limit. The author agent reached its usage limit.", retryAt: later } })]);
+  renderWithQuery(<RunTimeline run="r1" />);
+  await screen.findByRole("heading", { name: "Waiting because" });
+  expect(screen.getByText(/^Next try in 2:05:(29|30)$/)).toBeTruthy();
+});
+
 test("a waiting run from before the factory sent a reason, whose step ended waiting, names both causes a step pause has", async () => {
   stream([...events, ev("label_change", "06", { data: { to: "waiting" } }), ev("step_end", "07", { step: "prepare-patch", data: { outcome: "waiting" } })]);
   renderWithQuery(<RunTimeline run="r1" />);

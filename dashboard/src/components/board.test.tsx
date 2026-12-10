@@ -219,6 +219,16 @@ test("a waiting card says in short what it waits for, with the whole message on 
   expect((await card("Older run")).getByText("The issue's last comment says what it waits for.")).toBeTruthy();
 });
 
+test("a waiting card counts down to the factory's next try, and says when the try is due", async () => {
+  const soon = new Date(Date.now() + (9 * 60 + 30) * 1000).toISOString();
+  vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "8", title: "Paused on limit", state: "waiting", retryAt: soon }), item({ ticket: "9", title: "Due", state: "waiting", retryAt: "2020-01-01T00:00:00Z" }), item({ ticket: "10", title: "No time", state: "waiting" })])));
+  renderWithQuery(<Board />);
+  const card = async (title: string) => within((await screen.findByText(title)).closest("li")!);
+  expect((await card("Paused on limit")).getByText(/^Next try in 9:(29|30)$/)).toBeTruthy();
+  expect((await card("Due")).getByText("Next try due now")).toBeTruthy();
+  expect((await card("No time")).queryByText(/Next try/)).toBeNull();
+});
+
 test("clicking a waiting group's name hides its cards and keeps its count; a second click shows them again", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => json([item({ ticket: "9", title: "Unclear", state: "needs_info" })])));
   renderWithQuery(<Board />);
