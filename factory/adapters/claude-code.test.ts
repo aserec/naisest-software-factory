@@ -232,13 +232,21 @@ test("settings path is absolute and exists, so the agent cwd cannot replace it",
 test("settings pin the hook to the given absolute dir and deny the config dir", () => {
   const s = factorySettings({ CLAUDE_CONFIG_DIR: "/cfg", HOME: "/home/a" }, "/opt/hooks", "/w/run/target");
   expect(s.hooks.PreToolUse[0].hooks[0].command).toBe("'/opt/hooks/deny-dangerous.sh'");
-  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Edit(./.git/**)", "Write(./.git/**)"]));
+  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Edit(//w/run/target/.git/**)", "Write(//w/run/target/.git/**)"]));
   expect(s.permissions.blockReadsOutsideWorkingDirectories).toBe(true);
   const odd = factorySettings({}, `/a b/it's "x"\\y`, "/w/run/target");
   expect(odd.hooks.PreToolUse[0].hooks[0].command).toBe(`'/a b/it'\\''s "x"\\y/deny-dangerous.sh'`);
-  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Read(//cfg/**)", "Read(//proc/**)", "Edit(./.claude/**)", "Bash(git -C*)"]));
-  expect(s.permissions.allow).toEqual(expect.arrayContaining(["Read(./**)"]));
+  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Read(//cfg/**)", "Read(//proc/**)", "Edit(//w/run/target/.claude/**)", "Bash(git -C*)"]));
+  expect(s.permissions.allow).toEqual(expect.arrayContaining(["Read(//w/run/target/**)"]));
   expect(s.permissions.allow).not.toContain("Read");
+});
+// Claude Code reads `./` in a rule from the shell's current folder, which a `cd` moves. Ticket 148 ran `cd src/lesson`,
+// then every edit in src/player was denied and it ended with no change. Rules that name the clone hold wherever the shell is.
+test("the file rules name the clone, so a cd into a subfolder cannot narrow them", () => {
+  const { allow, deny } = factorySettings({}, "/opt/hooks", "/w/run/target").permissions;
+  expect(allow).toEqual(expect.arrayContaining(["Read(//w/run/target/**)", "Edit(//w/run/target/**)", "Write(//w/run/target/**)"]));
+  expect(deny).toEqual(expect.arrayContaining(["Edit(//w/run/target/.git/**)", "Write(//w/run/target/.claude/**)", "Edit(//w/run/target/.agents/**)"]));
+  expect([...allow, ...deny].filter((r: string) => r.includes("(./"))).toEqual([]);
 });
 // The agent edits files with Edit and Write, which cannot delete one. Ticket 496 asked to delete three files and blocked at review.
 // git rm failed too: the .git deny makes the clone's .git read-only in the sandbox. Plain rm only reaches the clone, and the
@@ -247,7 +255,7 @@ test("settings let the agent delete files in the clone with rm, while .git stays
   const s = factorySettings({}, "/opt/hooks", "/w/run/target");
   expect(s.permissions.allow).toContain("Bash(rm *)");
   expect(s.permissions.allow).not.toContain("Bash(git rm*)");
-  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Edit(./.git/**)", "Edit(./.agents/**)", "Edit(./.claude/**)"]));
+  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Edit(//w/run/target/.git/**)", "Edit(//w/run/target/.agents/**)", "Edit(//w/run/target/.claude/**)"]));
 });
 // A ticket can add a script and ask that it passes (ticket 500: typecheck). The author already edits package.json and
 // runs its test script, so any script adds no power; the sandbox contains them all.
