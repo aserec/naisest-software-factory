@@ -1,9 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Read(./**)",
-      "Edit(./**)",
-      "Write(./**)",
+      "Read(//w/run/target/**)",
+      "Edit(//w/run/target/**)",
+      "Write(//w/run/target/**)",
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
@@ -30,12 +30,12 @@
       "Read(~/.claude.json)",
       "Read(~/.config/**)",
       "Read(~/.ssh/**)",
-      "Edit(./.claude/**)",
-      "Write(./.claude/**)",
-      "Edit(./.agents/**)",
-      "Write(./.agents/**)",
-      "Edit(./.git/**)",
-      "Write(./.git/**)",
+      "Edit(//w/run/target/.claude/**)",
+      "Write(//w/run/target/.claude/**)",
+      "Edit(//w/run/target/.agents/**)",
+      "Write(//w/run/target/.agents/**)",
+      "Edit(//w/run/target/.git/**)",
+      "Write(//w/run/target/.git/**)",
       "Read(//cfg/**)",
       "Read(//home/a/.*/**)"
     ],

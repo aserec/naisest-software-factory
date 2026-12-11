@@ -26,7 +26,12 @@ export const INBOX_HOOK = fileURLToPath(new URL("./claude-inbox-hook.ts", import
 export function factorySettings(env: NodeJS.ProcessEnv, hooksDir: string, cwd: string, inboxFile?: string, preview = false, platform = process.platform, commands: string[] = [], execPath = process.execPath, uid?: number): any {
   const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS_PATH, "utf8"));
   const rules = JSON.parse(readFileSync(SANDBOX_RULES_PATH, "utf8"));
-  settings.hooks = { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: shellQuote(`${hooksDir}/deny-dangerous.sh`) }] }] };
+  // Claude Code reads `./` in a rule from the shell's current folder, which a `cd` moves: after `cd src/lesson`,
+  // ticket 148 could not edit src/player. `//` names an absolute path, so the rules hold wherever the shell is.
+  const anchor = (rule: string) => rule.replace(/^(\w+)\(\.\//, `$1(/${cwd}/`);
+  settings.permissions.allow = settings.permissions.allow.map(anchor);
+  settings.permissions.deny = settings.permissions.deny.map(anchor);
+  settings.hooks ={ PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: shellQuote(`${hooksDir}/deny-dangerous.sh`) }] }] };
   if (inboxFile) settings.hooks.PostToolUse = [{ hooks: [{ type: "command", command: `node --import ${shellQuote(TSX_IMPORT)} ${shellQuote(INBOX_HOOK)} ${shellQuote(inboxFile)}` }] }];
   // The target's own lint, test and build: an npm or yarn target cannot use the pnpm entries in the file.
   settings.permissions.allow.push(...commands.map((c) => `Bash(${c}*)`));
