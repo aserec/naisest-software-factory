@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
-import { freePort, gitRepo, sandboxSettings, sh } from "./repo";
+import { freeListenersIn, freePort, gitRepo, sandboxSettings, sh } from "./repo";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -374,6 +374,32 @@ test("a command past its limit is stopped, with the processes it started", async
   expect(r.out).toContain("stopped after");
   await new Promise((ok) => setTimeout(ok, 2500));
   expect(existsSync(join(dir, "late"))).toBe(false);
+});
+
+test("freeListenersIn kills a server the author left listening from inside the clone, and leaves one from elsewhere", async () => {
+  // em-nucleo 120: an author's own e2e run left its fake backend and webapp on the e2e ports, and the gate's tests failed 10 times.
+  const clone = mkdtempSync(join(tmpdir(), "clone-"));
+  const elsewhere = mkdtempSync(join(tmpdir(), "elsewhere-"));
+  mkdirSync(join(clone, "apps"));
+  const listen = (cwd: string) => {
+    const server = spawn(process.execPath, ["-e", "require('net').createServer().listen(0, '127.0.0.1', function () { console.log(this.address().port) })"], { cwd, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const up = new Promise<void>((ok) => server.stdout!.once("data", () => ok()));
+    const ended = new Promise((ok) => server.on("exit", ok));
+    return { server, up, ended };
+  };
+  const inside = listen(join(clone, "apps"));
+  const outside = listen(elsewhere);
+  await Promise.all([inside.up, outside.up]);
+  try {
+    await freeListenersIn(clone);
+    await inside.ended;
+    expect(inside.server.signalCode).toBe("SIGKILL");
+    expect(outside.server.exitCode).toBeNull();
+    expect(outside.server.signalCode).toBeNull();
+  } finally {
+    outside.server.kill("SIGKILL");
+    inside.server.kill("SIGKILL");
+  }
 });
 
 test("freePort kills a server left on the port, with its process group", async () => {
