@@ -54,13 +54,36 @@ export function sh(cmd: string, args: string[], cwd: string, env: NodeJS.Process
 // and Playwright's reuseExistingServer waits on it forever (ticket 556). Nothing of this run listens there yet.
 // The factory's own group is never killed. A missing lsof or ps just skips it.
 export async function freePort(port: string): Promise<void> {
-  const env = { PATH: process.env.PATH };
-  const ids = async (args: string[]) => (await sh(args[0], args.slice(1), "/", env).catch(() => ({ out: "" }))).out.split(/\s+/).filter(Boolean).map(Number);
-  const pids = await ids(["lsof", "-ti", `tcp:${port}`, "-sTCP:LISTEN"]);
+  await killWithGroups(await listOut(["lsof", "-ti", `tcp:${port}`, "-sTCP:LISTEN"]).then(toIds));
+}
+
+// Kills every server that listens from a working dir inside dir, with its process group. An author's own e2e run can
+// leave its servers behind, and the gate's tests then find their ports taken (em-nucleo 120: a fake backend, the webapp
+// and Storybook, 10 failed rounds). Nothing of the gate command listens yet. A missing lsof just skips it.
+export async function freeListenersIn(dir: string): Promise<void> {
+  const pids = toIds(await listOut(["lsof", "-ti", "-iTCP", "-sTCP:LISTEN"]));
   if (!pids.length) return;
-  const [own] = await ids(["ps", "-o", "pgid=", "-p", String(process.pid)]);
+  const root = realpathSync(dir);
+  // -F pn prints one "p<pid>" line, then its "n<cwd>" line.
+  const lines = (await listOut(["lsof", "-a", "-p", pids.join(","), "-d", "cwd", "-F", "pn"])).split("\n");
+  const inside: number[] = [];
+  let pid = 0;
+  for (const line of lines) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && (line.slice(1) === root || line.slice(1).startsWith(root + sep))) inside.push(pid);
+  }
+  await killWithGroups(inside);
+}
+
+const listOut = async (args: string[]) => (await sh(args[0], args.slice(1), "/", { PATH: process.env.PATH }).catch(() => ({ out: "" }))).out;
+const toIds = (out: string) => out.split(/\s+/).filter(Boolean).map(Number);
+
+// The factory's own group is never killed. A missing ps just kills the pid alone.
+async function killWithGroups(pids: number[]): Promise<void> {
+  if (!pids.length) return;
+  const [own] = toIds(await listOut(["ps", "-o", "pgid=", "-p", String(process.pid)]));
   for (const pid of pids) {
-    const [group] = await ids(["ps", "-o", "pgid=", "-p", String(pid)]);
+    const [group] = toIds(await listOut(["ps", "-o", "pgid=", "-p", String(pid)]));
     try {
       process.kill(group && group !== own ? -group : pid, "SIGKILL");
     } catch {} // it ended by itself
@@ -121,7 +144,10 @@ async function sandboxed(cmd: string, dir: string, env: NodeJS.ProcessEnv) {
     const corepack = localCorepackHome(env);
     const browsers = store ? linkBrowsers(home, env.PLAYWRIGHT_BROWSERS_PATH) : {};
     // ponytail: local runs only. A CI job gets a new VM, so nothing is left on its port.
-    if (store) await freePort(env.FACTORY_PORT || DEFAULT_PORT);
+    if (store) {
+      await freePort(env.FACTORY_PORT || DEFAULT_PORT);
+      await freeListenersIn(dir);
+    }
     return await withBrowserServer(dir, env, (browser) => sh(SRT, ["--settings", settings, "-c", script], store ? home : dir, { ...testEnv(env), PATH: env.PATH, LANG: env.LANG, HOME: home, ...(store && { pnpm_config_store_dir: store }), ...(corepack && { COREPACK_HOME: corepack }), ...docker?.vars, ...browsers, ...browser }, COMMAND_LIMIT_MS));
   } finally {
     await docker?.stop();
