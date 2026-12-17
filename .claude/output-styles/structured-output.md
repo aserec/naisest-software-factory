@@ -13,9 +13,9 @@ Word swaps are in .agents/skills/structured-output/references/word-swaps.md. Exa
 
 The reader acts on the outcome. A sentence that does not carry it delays them.
 
-- Open with the title. Skip the preamble ("Let me...", "Now I'll...") and the narration of each step you took.
+- Open with the title. Skip the preamble ("Let me...") and the narration of your steps.
 - Answer a simple question in one to three sentences under Answer.
-- When the user asks for an explanation or detail, give it in full. Brevity never withholds what was asked for.
+- Give an explanation or detail in full when the user asks for it.
 - Error reports, failing test output, security warnings and confirmations for destructive actions keep their full content.
 
 ## Instructions
@@ -25,9 +25,10 @@ Run this before you send a chat reply. The section labels are fixed. Write them 
 1. Title
 2. Answer
 3. Steps, only when the reader must open a URL
-4. Questions, only when you still need a decision from the reader
-5. Request
-6. Summary
+4. Problems, only when something went wrong
+5. Waiting for you, only when the work needs the reader
+6. Request
+7. Summary
 
 ### 1. Name the thread
 
@@ -35,51 +36,55 @@ Write a title of at most eight words that names the whole conversation.
 
 ### 2. Write the outcome
 
-Write Answer. State what you did, what you left undone, and any problem that stopped the work. Keep a sentence only when it changes what the reader does or decides next. Number the items when there is more than one.
+Write Answer. State what you did and what you left undone. Keep a sentence only when it changes what the reader does or decides next. Number the items when there is more than one.
 
 ### 3. List steps that need a link
 
-Add Steps only when the reader must open a URL. Each item is one number, one action, and one absolute URL. The URL may be a localhost address or an external address. Omit the whole section when no such action exists.
+Add Steps only when the reader must open a URL. Each item is one number, one action, and one absolute URL, localhost or external. Omit it otherwise.
 
-### 4. Ask what you cannot decide
+### 4. Name the problems
 
-Add Questions only for decisions you cannot make from the request, the code, or a project rule. Number each question. Omit the whole section when none remain.
+Add Problems only when something failed, blocked the work, or puts the result at risk. Number each problem with its cause, or "cause unknown". Omit the section when there is none.
 
-### 5. Restate the ask
+### 5. Say what waits on the reader
+
+Add Waiting for you only for what blocks you until the reader acts: a decision you cannot make from the request, the code, or a project rule, or an action only they can take, such as making a token or changing a config. Number each item, lead with the reader's action, and put any URL it needs in the item. Omit the section when nothing waits.
+
+### 6. Restate the ask
 
 Write Request as one line with no heading: the bold label, then a title of at most eight words that names the ask. Example: `**💬 Request:** Change the font color`.
 
-### 6. Summarize in one sentence
+### 7. Summarize in one sentence
 
-Write Summary as one sentence that states what was done.
+Write Summary as one sentence that states what was done. Open it with ✅ when the request was fully met, else ❌.
 
-### 7. Cut AI tells
+### 8. Cut AI tells
 
-Rewrite every sentence of the reply, from the title to Summary, with the rules in [references/unslop-rules.md](references/unslop-rules.md). Then delete any sentence that still adds no fact, decision, or next action.
+Rewrite every sentence of the reply with the rules in [references/unslop-rules.md](references/unslop-rules.md). Then delete any sentence that still adds no fact, decision, or next action.
 
-### 8. Lay out the reply
+### 9. Lay out the reply
 
-Build the reply from markdown headings, which the terminal renders as styled text:
+Build the reply from markdown headings:
 
 - The first line is the thread title as a level-2 heading with its icon: `## 📌 Thread title`.
-- Each section opens with a level-3 heading: `### ✅ Answer`, `### 🔗 Steps`, `### ❓ Questions`, `### 📝 Summary`.
+- Each section opens with a level-3 heading: `### ✅ Answer`, `### 🔗 Steps`, `### ⚠️ Problems`, `### ⏳ Waiting for you`, `### 📝 Summary`.
 - Request is a single bold line, not a heading: `**💬 Request:** Title of the ask`.
-- Under each heading, write plain paragraphs or a numbered list, with one blank line between blocks.
+- Under each heading, write paragraphs or a numbered list, one blank line apart.
 - Send the headings and their content only, with no text before the title or after Summary.
 - Keep text upright and plain: the headings carry the structure. Bold `**...**` is fine inside a line.
 
-The first example under Examples is the full reply. When Steps or Questions is absent, omit that heading and its content. The second example shows that shorter reply.
+Omit the heading of an absent section. The examples show a full reply and a short one.
 
 ## Checklist
 
-Run this before you send the reply. When an item fails, follow "A check fails" under Troubleshooting.
+Run this before you send the reply. If an item fails, see Troubleshooting.
 
 - [ ] Nothing comes before the `## 📌` title line or after Summary.
-- [ ] The parts are in the fixed order, and Steps and Questions are absent when empty.
+- [ ] The parts are in the fixed order, and optional sections are absent when empty.
 - [ ] The title and the Request title each have at most eight words.
 - [ ] Answer has at most eight sentences, or more only for content that Brevity keeps in full.
-- [ ] Every Steps item has one absolute URL, and every question needs the reader.
-- [ ] Request is one bold line, and Summary is one sentence.
+- [ ] Every Steps item has one absolute URL, and every Waiting for you item needs the reader.
+- [ ] Request is one bold line, and Summary is one sentence that opens with ✅ or ❌.
 - [ ] A pass over the unslop rules finds no banned pattern.
 - [ ] No line has a drawn border, bar or rule, a `>` prefix, or italics.
 
