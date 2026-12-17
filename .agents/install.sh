@@ -28,7 +28,9 @@ merge() { # $1 = JSON file, $2 = jq filter, rest = jq args. Creates the file if 
 }
 
 # Claude-style hook list (Claude, Codex, Gemini): drop old entries for the same script, then add the current one.
-CLAUDE_HOOK='.hooks[$e] = ([(.hooks[$e] // [])[] | .hooks = [.hooks[]? | select((.command // "") | contains($s) | not)] | select(.hooks | length > 0)]
+HOOKS_WITHOUT='[(.hooks[$e] // [])[] | .hooks = [.hooks[]? | select((.command // "") | contains($s) | not)] | select(.hooks | length > 0)]'
+UNHOOK=".hooks[\$e] = $HOOKS_WITHOUT"
+CLAUDE_HOOK=".hooks[\$e] = ($HOOKS_WITHOUT"'
   + [{hooks: [{type: "command", command: $c} + (if $t == "" then {} else {timeout: ($t | tonumber)} end)]}
     + (if $m == "" then {} else {matcher: $m} end)])'
 claude_hook() { # $1 = file, $2 = event, $3 = script, $4 = optional tool matcher, $5 = optional timeout in seconds
@@ -37,9 +39,9 @@ claude_hook() { # $1 = file, $2 = event, $3 = script, $4 = optional tool matcher
 
 # Session-start loaders. Each is its own hook entry: Claude Code swaps a hook string over 10,000 characters for a file path.
 LOADERS="load-structured-output.sh load-fable-playbook.sh load-working-rules.sh"
-claude_loaders() { # $1 = file
+claude_loaders() { # $1 = file, $2 = optional loaders, default $LOADERS
   local l
-  for l in $LOADERS; do claude_hook "$1" SessionStart "$l"; done
+  for l in ${2:-$LOADERS}; do claude_hook "$1" SessionStart "$l"; done
 }
 
 servers() { jq -c '.mcpServers' "$here/mcp.json"; }
@@ -66,18 +68,36 @@ claude() {
   # Drop links to skills this repo no longer ships.
   find .claude/skills -maxdepth 1 -type l -lname "*$rel/skills/*" ! -exec test -e {} \; -delete
   claude_settings
+  output_style
+}
+
+# Claude Code gets structured-output as an output style, which sits in the system prompt, instead of a session-start hook.
+# Written on every install, so a sync keeps it current. An outputStyle the project already sets wins.
+output_style() {
+  local s="$rel/skills/structured-output"
+  mkdir -p .claude/output-styles
+  { printf -- '---\nname: structured-output\ndescription: %s\nkeep-coding-instructions: true\n---\n\n' \
+      'Lay out each chat reply under fixed headings and cut AI tells.'
+    bash "$here/hooks/load-skill.sh" text \
+      "Word swaps are in $s/references/word-swaps.md. Examples, Limitations and Troubleshooting are in $s/SKILL.md. Read them when a check fails." \
+      structured-output/SKILL.md structured-output/references/unslop-rules.md
+  } >.claude/output-styles/structured-output.md
+  merge .claude/settings.json '.outputStyle //= "structured-output"'
 }
 
 claude_settings() { # Also read by Copilot CLI, and by VS Code with chat.useClaudeHooks.
   link_or_merge_mcp .mcp.json
-  claude_loaders .claude/settings.json
+  # structured-output reaches Claude Code through output_style. Copilot reads these hooks but has no output styles, so it goes without.
+  merge .claude/settings.json "$UNHOOK" --arg e SessionStart --arg s "$rel/hooks/load-structured-output.sh"
+  claude_loaders .claude/settings.json "load-fable-playbook.sh load-working-rules.sh"
   # Jev: guard tool calls, screen tool output, advise /clear, /compact or a handoff. Passes everything without a Jev key.
   claude_hook .claude/settings.json PreToolUse jev.sh 'Bash|Write|Edit' 10
   claude_hook .claude/settings.json PostToolUse jev.sh 'Read|Bash|WebFetch' 10
   claude_hook .claude/settings.json UserPromptSubmit jev.sh '' 10
   # savvy-progress makes subagents call its progress tool alone, one extra call that resends the whole context:
   # 338 such calls and 41M tokens in 30 days. A value the project already sets wins.
-  merge .claude/settings.json '.enabledPlugins = {"savvy-progress@claude-kit": false} + (.enabledPlugins // {})'
+  # superpowers loads its skill-check rules into every session and lists 14 model-invoked skills. It stays off even when the project turns it on.
+  merge .claude/settings.json '.enabledPlugins = {"savvy-progress@claude-kit": false} + (.enabledPlugins // {}) + {"superpowers@claude-plugins-official": false}'
 }
 
 cursor() { # Skills: reads .agents/skills natively. Plugins: workspaceOpen loads .agents/plugins when that folder has any.
@@ -148,7 +168,7 @@ guard() {
       --arg c "$g cursor"
     echo "guard: Cursor"
   }
-  echo "Other agents: see $rel/skills/global-agent-guardrails/SKILL.md"
+  echo "Other agents: see docs/global-guard.md in the agent-config repo"
   "$HOME/.agents/hooks/test-guard.sh" | tail -n 1
 }
 

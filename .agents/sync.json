@@ -1,9 +1,8 @@
 {
-  "commit": "dca8387a4f107bd6819affda17590af7e34e491c",
+  "commit": "39708bc3bd36ddeb836342ef0967d070ceec027c",
   "skills": [
     ".claude",
     "ask-matt",
-    "audit-workflow",
     "code-review",
     "codebase-design",
     "commit",
@@ -15,7 +14,6 @@
     "fable-playbook",
     "figma-visual-check",
     "find-skills",
-    "global-agent-guardrails",
     "graft",
     "grill-me",
     "grill-with-docs",
@@ -36,7 +34,6 @@
     "retro",
     "security-audit",
     "setup-matt-pocock-skills",
-    "simple-words",
     "structured-output",
     "tdd",
     "teach",

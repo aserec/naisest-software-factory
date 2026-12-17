@@ -5,14 +5,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PROJECT_DIR:-${CURSOR_PROJECT_DIR:-${GEMINI_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}}/.agents/hooks/load-structured-output.sh\"; [ ! -f \"$f\" ] || bash \"$f\""
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "f=\"${CLAUDE_PROJECT_DIR:-${CURSOR_PROJECT_DIR:-${GEMINI_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}}/.agents/hooks/load-fable-playbook.sh\"; [ ! -f \"$f\" ] || bash \"$f\""
           }
         ]
@@ -79,6 +71,8 @@
     ]
   },
   "enabledPlugins": {
-    "savvy-progress@claude-kit": false
-  }
+    "savvy-progress@claude-kit": false,
+    "superpowers@claude-plugins-official": false
+  },
+  "outputStyle": "structured-output"
 }

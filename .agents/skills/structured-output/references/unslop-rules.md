@@ -8,7 +8,7 @@ Write the reply in whole sentences. Rule 33's short-line exception does not appl
 
 ## Word choice
 
-Pick every word with the simple-words skill and its list at [../../simple-words/references/word-swaps.md](../../simple-words/references/word-swaps.md). That list covers AI vocabulary, fancy substitutes for "is", filler phrases, abstract stand-in nouns and plain words. Use one name for one thing, and repeat it.
+Pick every word with the list at [word-swaps.md](word-swaps.md). That list covers AI vocabulary, fancy substitutes for "is", filler phrases, abstract stand-in nouns and plain words. Use one name for one thing, and repeat it.
 
 ## Content
 

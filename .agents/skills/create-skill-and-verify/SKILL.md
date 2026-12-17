@@ -1,6 +1,7 @@
 ---
 name: create-skill-and-verify
 description: Write a portable agent skill with a trigger description and steps an agent can run. Use when creating, editing, or validating a skill.
+disable-model-invocation: true
 version: 1.0.0
 metadata:
   author: Danel Ceresa <noreply@example.com>

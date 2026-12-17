@@ -77,16 +77,16 @@ Then follow [Add to a new project](#add-to-a-new-project).
 
 ## What the installer writes
 
-The copy sits at `.agents/`, so `.agents/skills/` is already the skill folder that Codex, Cursor, Gemini CLI, Copilot and OpenCode scan. Only Claude Code needs links. The installer adds the MCP servers and the hook that loads `structured-output` at the start of each session. When `.agents/plugins/` has a folder, Cursor also gets a `workspaceOpen` hook that loads those plugins for this project.
+The copy sits at `.agents/`, so `.agents/skills/` is already the skill folder that Codex, Cursor, Gemini CLI, Copilot and OpenCode scan. Only Claude Code needs links. The installer adds the MCP servers and loads `structured-output` into each session: as an output style in Claude Code, and as a session-start hook elsewhere. When `.agents/plugins/` has a folder, Cursor also gets a `workspaceOpen` hook that loads those plugins for this project.
 
 | Harness | Skills | MCP servers | `structured-output` at session start |
 | --- | --- | --- | --- |
-| Claude Code | links in `.claude/skills/` | `.mcp.json` link | `SessionStart` in `.claude/settings.json` |
+| Claude Code | links in `.claude/skills/` | `.mcp.json` link | output style `.claude/output-styles/structured-output.md`, set by `outputStyle` in `.claude/settings.json` |
 | Codex | native | `[mcp_servers.*]` in `.codex/config.toml` | `SessionStart` in `.codex/hooks.json` |
 | Cursor (IDE and CLI) | native | `.cursor/mcp.json` link | `sessionStart` in `.cursor/hooks.json` |
 | Gemini CLI | native | `mcpServers` in `.gemini/settings.json` | `SessionStart` in `.gemini/settings.json` |
-| Copilot CLI | native | reads `.mcp.json` | reads `.claude/settings.json` hooks |
-| Copilot in VS Code | native | `.vscode/mcp.json` | reads `.claude/settings.json` hooks when `chat.useClaudeHooks` is on |
+| Copilot CLI | native | reads `.mcp.json` | not loaded: Copilot has no output styles |
+| Copilot in VS Code | native | `.vscode/mcp.json` | not loaded: Copilot has no output styles |
 | OpenCode | native | `mcp` in `opencode.json` | `instructions` in `opencode.json` (OpenCode has no shell hooks) |
 
 The Jev context advice runs only in Claude Code. It reads the Claude transcript format. In Copilot it finds no Claude session and does nothing.
@@ -134,7 +134,7 @@ The guard blocks catastrophic shell commands in every project. This writes under
 bash .agents/install.sh guard    # ends "failed: 0"
 ```
 
-In Codex, run `/hooks` and trust the guard entry. For OpenCode, Pi, Hermes, Droid and Devin, see `skills/global-agent-guardrails/SKILL.md`.
+In Codex, run `/hooks` and trust the guard entry. For OpenCode, Pi, Hermes, Droid and Devin, see `docs/global-guard.md`.
 
 Check for drift after each update of `.agents`. If `cmp` prints a difference, run the `guard` line again:
 

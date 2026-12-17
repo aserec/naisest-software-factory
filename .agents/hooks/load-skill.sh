@@ -3,7 +3,7 @@
 # Usage: load-skill.sh "<harness>" "<first line>" <file under skills/>...
 # Finds skills/ next to this script's folder, so it works here and under .agents/.
 # Output: {"hookSpecificOutput":{"additionalContext":...}} for Claude Code, Codex, Gemini and Copilot;
-#         {"additional_context":...} when <harness> is "cursor". Plain text when jq is missing.
+#         {"additional_context":...} when <harness> is "cursor". Plain text when <harness> is "text" or jq is missing.
 # Claude Code swaps a hook string over 10,000 characters for a file path and a short preview,
 # so each load-*.sh must print less than that. test-install.sh checks it.
 skills="$(cd "$(dirname "$0")/.." && pwd)/skills"
@@ -31,7 +31,7 @@ text=$(
          { blank = /^$/; print }' "$skills/$f"
   done
 )
-command -v jq >/dev/null 2>&1 || { printf '%s\n' "$text"; exit 0; }
+if [ "$harness" = text ] || ! command -v jq >/dev/null 2>&1; then printf '%s\n' "$text"; exit 0; fi
 if [ "$harness" = cursor ]; then
   jq -n --arg t "$text" '{additional_context: $t}'
 else

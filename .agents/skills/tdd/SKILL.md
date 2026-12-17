@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Test-driven development reference. Use only when the user types /tdd or another skill tells you to use it. For test-first work otherwise, use superpowers:test-driven-development.
+description: Test-driven development reference. Use only when the user types /tdd or another skill tells you to use it.
 ---
 
 # Test-Driven Development

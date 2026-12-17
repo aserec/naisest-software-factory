@@ -1,6 +1,7 @@
 ---
 name: diff-commit
 description: Splits the uncommitted diff into several commits, one per change topic. Use when asked to commit the diff in multiple or grouped commits.
+disable-model-invocation: true
 version: 1.0.0
 metadata:
   author: Danel Ceresa <noreply@example.com>
@@ -103,7 +104,7 @@ Input. git status --short prints:
 Plan. Two groups, tooling first:
 
 1. chore: replace the pre-commit hook with precommit.sh
-   - the agent runs the checks when a change is complete, as in react_frontend
+   - the agent runs the checks when a change is complete, as in the other repos
    - git commit runs no hook; AGENTS.md tells the agent to run the script
    Paths: .githooks/pre-commit, AGENTS.md, CLAUDE.md, README.md, check-skills.sh, precommit.sh
 2. fix(install): keep project-owned skill folders in .claude/skills

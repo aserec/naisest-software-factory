@@ -93,7 +93,7 @@ Why: the user acts on the word "done", and a claim with no proof hands your chec
 
 Load each skill when its line applies. This playbook adds no rules in these areas.
 
-- Every reply: `/structured-output` and `/simple-words`. Every name in code: `/simple-words`.
+- Every reply: `/structured-output`.
 - A test you add, edit or review: `/useful-tests`.
 - A bug, a failing behavior or a slow path: `/diagnosing-bugs`, before step 5.
 - A commit, only when the user asks for one: `/commit`.

@@ -1,6 +1,7 @@
 ---
 name: security-audit
 description: Reviews source code for vulnerabilities. Use for security questions, focused reviews, vulnerability research, security audits, or pen tests.
+disable-model-invocation: true
 ---
 
 # Security Audit
