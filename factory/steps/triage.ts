@@ -37,7 +37,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const picked = checkModelPicks((await controls(ctx)).settings?.models, routed, { author: models("author"), reviewer: models("reviewer") });
   if (picked.errors.length) return block(picked.errors.join("\n"));
   const row: RouterRow = { ...routed, ...picked.row };
-  // Agents only ever see this checked text, even if the work item changes later.
+  // Agents only ever see this checked text. A request round reads the work item again and checks an edited text (requests.ts).
   ctx.record = { ...ctx.record, ticket: { title: state.title, description: state.description }, models: { author: `${row.author.harness}/${row.author.model}`, reviewer: `${row.reviewer.harness}/${row.reviewer.model}` } };
   save(ctx, "triage", { answers, outcome, row });
   if (outcome.kind !== "blocked") {
@@ -73,7 +73,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
 // Trusted people's `@factory` comments on the work item, oldest first, such as answers to the factory's questions.
 // Triage checks them for injection with the description, and the agents read them as part of it.
 // ponytail: buildTriageState cuts the description at MAX_DESCRIPTION, so a long body hides the comments. Summarise them if that bites.
-async function requestText(ctx: StepContext, ticket: Ticket): Promise<string> {
+export async function requestText(ctx: StepContext, ticket: Ticket): Promise<string> {
   return (await conversation(ctx).itemRequests(ticket.ref)).map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
 }
 

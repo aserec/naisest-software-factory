@@ -6,6 +6,8 @@ import type { Change, ChangeRef, FactoryState, Ticket, TicketRef } from "../seam
 import { ENDED, facts, save, type StepContext, type StepOutcome } from "./context";
 import { buildRunOf } from "./change-text";
 import { ACTIVE_STATES, block, continueAt } from "./run";
+import { requestText } from "./triage";
+import { buildTriageState } from "../triage";
 
 // The open change of a ticket whose change has conflicts with the base branch, when no conflict round has run since the base branch last moved.
 // ponytail: reads the change every poll for every waiting ticket (two GitHub calls each). Fine for a few waiting tickets.
@@ -119,9 +121,14 @@ export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: s
   }
   // From here the ticket either starts running or gets a cursor line, so the poller does not start the same round again.
   // A judge that fails refuses nothing and writes no cursor: the next poll tries again.
+  // The ticket as it is now: a person may have edited it while the change waited, for example to record a decision the requests ask for.
+  // The round's agents read this text, not the copy from the first run's triage. An edited text is checked like a request.
+  const fresh = buildTriageState(t.title, `${t.body}${await requestText(ctx, t)}`, t.tags);
+  const edited = !ctx.record.ticket || ctx.record.ticket.title !== fresh.title || ctx.record.ticket.description !== fresh.description;
   try {
-    for (const r of requests) {
-      // One request that looks like an injection refuses the whole round.
+    const checks = edited ? [...requests, { author: "the ticket's text", body: `${fresh.title}\n\n${fresh.description}` }] : requests;
+    for (const r of checks) {
+      // One request, or an edited ticket, that looks like an injection refuses the whole round.
       if (await conv.isInjection(r)) {
         await conv.write(ref, refusal(requests.map((r) => r.author), newest, " The change still waits for a person."));
         return noStart("injection");
@@ -138,7 +145,7 @@ export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: s
   } else await conv.write(ref, { kind: "cursor", text: md("🔁", "New round", `The factory started another round for the requests of ${authors}.`), at: newest });
   for (const m of ["implemented", "reviewed", "checked", "risk_checked"] as const) if (t.marks.includes(m)) await ctx.tracker.unmark(ref, m);
   const rounds = [...(ctx.record.requestRounds ?? []), { cursor: newest, requests, ...(conflicts && { conflicts: true as const }), costAtStart: ctx.record.costUsd, tokensAtStart: ctx.record.tokens ?? { input: 0, output: 0 } }];
-  ctx.record = { ...ctx.record, rounds: { review: 0, gate: 0 }, requestRounds: rounds };
+  ctx.record = { ...ctx.record, ticket: { title: fresh.title, description: fresh.description }, rounds: { review: 0, gate: 0 }, requestRounds: rounds };
   return continueAt(ctx, ref, "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
 }
 

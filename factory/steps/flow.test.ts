@@ -2414,6 +2414,15 @@ test("a request round restores the run, tells the work item, clears the marks an
   await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
   expect(w.claudeRuns[0]).toMatchObject({ resume: runFacts(first.record).session });
 });
+// A person who edits the ticket while its change waits for a person changes what the round's agents read: the author and the reviewer get the new text.
+test("a request round reads the ticket again, so a ticket edited after the first run reaches the round's agents", async () => {
+  const { first, w } = await requestWorld();
+  expect(first.record.ticket!.description).toContain("Show a spinner while the list loads.");
+  w.tracker.tickets.get("8")!.body = "Show a skeleton while the list loads.";
+  await eventJob(w);
+  expect(w.record.ticket!.description).toContain("Show a skeleton while the list loads.");
+  expect(w.record.ticket!.description).not.toContain("spinner");
+});
 // The author works on the round's requests.
 const REQUESTS = `<request author="dev">@factory add a screenshot</request>`;
 async function roundPrepare(o: WorldOptions = {}, script?: (job: HarnessJob) => Partial<HarnessResult> | undefined) {
