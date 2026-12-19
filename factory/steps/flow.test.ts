@@ -1402,11 +1402,26 @@ test("a @factory request on a blocked ticket starts a new run for that person", 
   expect(w.record.steps[0]).toMatchObject({ step: "event", data: { start: true, actor: "dev" } });
   expect(w.restored).toEqual([]);
 });
-test("a ready the factory set for a request more than 15 minutes ago starts no run", async () => {
+// Ticket 161: the factory set it ready for a request while the only slot was busy, and after 15 minutes the ready
+// no longer counted as the person's, so the ticket sat in Ready. It counts however long the ticket waits.
+test("a ready the factory set for a request hours ago still starts a run for that person", async () => {
   const w = fakeWorld({ payload: { kind: "ready", ticket: "8", actor: BOT } });
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
-    vi.setSystemTime(Date.now() - 16 * 60_000);
+    vi.setSystemTime(Date.now() - 3 * 60 * 60_000);
+    await w.tracker.comment("8", noteText({ kind: "readyFor", text: "The factory starts again.", person: "dev", cursor: T0 }));
+  } finally {
+    vi.useRealTimers();
+  }
+  await runBuildPipeline(w);
+  expect(w.record.steps[0]).toMatchObject({ step: "event", data: { start: true, actor: "dev" } });
+});
+// A readyFor dated in the future is a bad mark, not a person's ready.
+test("a ready the factory set with a request mark dated in the future starts no run", async () => {
+  const w = fakeWorld({ payload: { kind: "ready", ticket: "8", actor: BOT } });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + 60 * 60_000);
     await w.tracker.comment("8", noteText({ kind: "readyFor", text: "The factory starts again.", person: "dev", cursor: T0 }));
   } finally {
     vi.useRealTimers();
