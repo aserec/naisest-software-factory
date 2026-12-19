@@ -67,8 +67,9 @@ export async function mayStart(ctx: StepContext, actor: string, ticket: Ticket):
 }
 
 // Who set the ticket ready. A ready the factory set is the person's it set it for: a dashboard restart of this ticket in
-// the last 15 minutes, pending or done, else a dashboard Set to Ready, else the newest `@factory` request of the last
-// 15 minutes its comment names. mayStart still checks that person.
+// the last 15 minutes, pending or done, else a dashboard Set to Ready, else the newest `@factory` request its comment
+// names. The last two have no time limit: the ticket may wait hours for a slot, and every ready the factory sets writes
+// its own mark, so a newer one wins. mayStart still checks that person.
 // `restart`: a dashboard restart, which starts a new run instead of continuing a blocked one.
 export async function readyActor(ctx: StepContext, ref: TicketRef, actor: string): Promise<{ actor: string; restart: boolean }> {
   if (!(await ctx.tracker.isFactory(actor))) return { actor, restart: false };
@@ -81,7 +82,8 @@ export async function readyActor(ctx: StepContext, ref: TicketRef, actor: string
   const ready = control.requests.find((r) => r.kind === "ready" && r.ticket === ref && r.outcome === "done");
   if (ready) return { actor: ready.user, restart: false };
   const asked = await conversation(ctx).newest(ref, "readyFor");
-  return { actor: asked && recent(asked.at) ? asked.person : actor, restart: false };
+  const past = (at: string) => Date.now() - Date.parse(at) >= 0; // a future or bad `at` never counts
+  return { actor: asked && past(asked.at) ? asked.person : actor, restart: false };
 }
 
 // A new run gets its ID here, then the event step's start (runStep leaves it to that step).
