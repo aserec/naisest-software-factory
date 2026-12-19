@@ -118,7 +118,8 @@ prune_runs() {
 }
 # A blocked run never continues: keep only its record, so pruneRuns deletes every saved run of its ticket, this one
 # too. run/ goes as well.
-if [ "$(node -p 'JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1)?.step' 2>/dev/null)" = blocked ]; then
+last=$(node -p 'JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1)?.step' 2>/dev/null || true)
+if [ "$last" = blocked ]; then
   mkdir -p "$runs/$run_id/run" && cp run/record.json "$runs/$run_id/run/"
   rm -rf ./run
   prune_runs
@@ -130,6 +131,9 @@ mkdir -p "$runs/$run_id"
 rsync -a --delete --exclude /target/node_modules --exclude /target/.venv --exclude /target/.next run/ "$runs/$run_id/run/"
 prune_runs
 [ "$pipeline" = build ] || exit 0 # only a build run vouches with `ok`, as in the worker
+# And only once its decision step ran, as the worker's decisionOk: a round the event step did not start saved only its
+# record. Marked ok it would be the ticket's newest build run, and pruneRuns would delete the one the change names.
+[ "$last" = decision ] || exit 0
 touch "$runs/$run_id/ok"
 # The decision step queued a finish run for this build when it decided to merge. The worker would take it from the queue;
 # here this script runs it, in a new run/ and with a run number of its own. Older queue files belong to no live run and stay.
