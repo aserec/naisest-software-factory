@@ -71,6 +71,17 @@ test("local-run.sh writes its own run number again right after the event step", 
   expect(loop).toMatch(/\[ "\$step" != event \] \|\| echo "\$run_id" > run\/run-id/);
 });
 
+// A round the event step did not start (no request, an injection, a stale build) saves only its record. Marked ok, it would be the
+// ticket's newest finished build run, and pruneRuns would delete the build run the change still names. The worker marks ok only
+// after the decision step ran; local-run.sh must too.
+test("local-run.sh marks a run ok only when its last step was decision", () => {
+  const local = readFileSync(new URL("../local-run.sh", import.meta.url), "utf8");
+  const tail = local.slice(local.indexOf("prune_runs()"));
+  const ok = tail.indexOf('touch "$runs/$run_id/ok"');
+  expect(ok).toBeGreaterThan(0);
+  expect(tail.slice(0, ok)).toMatch(/\[ "\$last" = decision \] \|\| exit 0\n$/);
+});
+
 test("the allowlist drops NODE_OPTIONS, npm_config_* and the job PATH", () => {
   const out = execFileSync("bash", ["-c", `${FACTORY_ENV}\nfactory_env /usr/bin/env`], {
     encoding: "utf8",
