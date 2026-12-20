@@ -546,6 +546,22 @@ test("a GitHub rate limit waits and tries the step again, and blocks after the t
   expect(runs).toBe(11);
   expect(v.states.at(-1)).toBe("blocked");
 });
+test("a GitHub that answers 503 waits and tries the step again instead of blocking", async () => {
+  const down = new Error("GitHub GET /repos/acme/app/pulls/535 failed with status 503");
+  const w = fakeWorld();
+  w.ci.vars.ticket = "8";
+  let runs = 0;
+  await runStep("event", async () => (++runs < 2 ? Promise.reject(down) : NEXT), { dir: tmp(), make: () => w.ctx });
+  expect(runs).toBe(2);
+  expect(w.states).not.toContain("blocked");
+  expect(w.workItemComments.at(-1)).toContain("Waiting for GitHub");
+  // A 4xx is GitHub's answer, not an outage: it still blocks at once.
+  const v = fakeWorld();
+  v.ci.vars.ticket = "8";
+  runs = 0;
+  await expect(runStep("event", async () => (runs++, Promise.reject(new Error("GitHub GET /repos/acme/app/pulls/535 failed with status 404"))), { dir: tmp(), make: () => v.ctx })).rejects.toThrow("status 404");
+  expect(runs).toBe(1);
+});
 test("a network error that also breaks the waiting comment and label still waits and runs the step again", async () => {
   const w = fakeWorld();
   w.ci.vars.ticket = "8";

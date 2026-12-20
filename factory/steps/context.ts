@@ -282,6 +282,8 @@ const TRANSIENT = /status 5\d\d|fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|E
 const NETWORK = /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|RPC failed|early EOF|remote end hung up|Could not resolve host|Connection (timed out|reset|refused)|Operation timed out|aborted due to timeout|tunnel error|error sending request|Download failure/i;
 // GitHub's own client already waits out a short limit. A limit it gives up on (a long reset, a write limit) waits here.
 const GITHUB_LIMIT = /API rate limit exceeded|secondary rate limit|rate limit already exceeded/i;
+// A GitHub that answers 5xx is down for a while (its client already tried a GET 3 times): the step waits as for the network.
+const GITHUB_DOWN = /GitHub [A-Z]+ \S+ failed with status 5\d\d\b/;
 export const NETWORK_TRIES = 10;
 export const NETWORK_WAIT_MS = 10 * 60_000;
 export const JEV_WAIT_MS = 5 * 60_000;
@@ -291,6 +293,7 @@ function retryWait(e: unknown, name: string): { ms: number; title: string; why: 
   const t = errText(e);
   if (JEV_BUSY.test(t)) return { ms: JEV_WAIT_MS, title: "Waiting for Jev", why: `Jev refused the \`${name}\` step's call: it is over its usage limit or down.` };
   if (GITHUB_LIMIT.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for GitHub", why: `GitHub refused the \`${name}\` step: it is over a rate limit.` };
+  if (GITHUB_DOWN.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for GitHub", why: `GitHub did not answer the \`${name}\` step: it is down.` };
   if (NETWORK.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for the network", why: `The \`${name}\` step lost its connection.` };
 }
 
