@@ -53,6 +53,7 @@ export const borrowedGit = (cwd: string): string[] => {
 // The clone is <ROOT>/run/target. With blockReadsOutsideWorkingDirectories, a tool that looks for config up the tree
 // (browserslist in a vite build, tsconfig) gets EPERM on ROOT's files and fails. So the agent may read ROOT, but not what
 // git ignores there: .env files, certificates, .cache (the dashboard db), deploy/runner. run/ and slots/ hold the clones.
+// These denies win over an allowRead inside them, so what an agent must read (pnpm store, shared git copy) is outside the checkout.
 // ponytail: a checkout without git (a factory image) gets no ROOT read, as before; add a fixed list if one needs it.
 export function rootReads(root = ROOT): { allowRead: string[]; denyRead: string[] } {
   let ignored: string[];
