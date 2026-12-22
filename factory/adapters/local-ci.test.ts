@@ -53,3 +53,17 @@ test("buildRecord and restoreRun take only a run the worker marked ok, and resto
   expect(existsSync(join(cwd, "run", "record.json"))).toBe(true);
   expect(existsSync(join(cwd, "run", "stop"))).toBe(false);
 });
+
+// Its scripts name the Python of the slot it was made in: in another slot, pytest tests the ticket of that slot. em-nucleo 100 did.
+test("restoreRun leaves out the .venv of every folder of the target, so install makes it again in this slot", async () => {
+  const { ci, runs } = setup();
+  saved(runs, "41", true);
+  const backend = join(runs, "41", "run", "target", "apps", "backend");
+  for (const d of [".venv/bin", "app"]) mkdirSync(join(backend, d), { recursive: true });
+  writeFileSync(join(backend, ".venv", "bin", "pytest"), "#!/slots/em-nucleo-1/run/target/apps/backend/.venv/bin/python\n");
+  writeFileSync(join(backend, "app", "main.py"), "");
+  const cwd = tmp(), before = process.cwd();
+  process.chdir(cwd);
+  try { await ci.restoreRun("41"); } finally { process.chdir(before); }
+  expect(readdirSync(join(cwd, "run", "target", "apps", "backend"))).toEqual(["app"]);
+});

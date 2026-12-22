@@ -84,6 +84,18 @@ test("local-run.sh marks a run ok only when its last step was decision", () => {
   expect(tail.slice(0, ok)).toMatch(/\[ "\$last" = decision \] \|\| exit 0\n$/);
 });
 
+// em-nucleo has its Python in apps/backend and its webapp in apps/webapp. A pattern for the target's top folder kept that .venv, whose
+// scripts name the slot it was made in, and 300 MB of build output a run. Only on a Mac: a CI image may have no rsync.
+test.skipIf(process.platform !== "darwin")("local-run.sh saves a run without the .venv and the .next of any folder of the target", () => {
+  const local = readFileSync(new URL("../local-run.sh", import.meta.url), "utf8");
+  const save = /^rsync .*$/m.exec(local)?.[0] ?? "";
+  const dir = mkdtempSync(join(tmpdir(), "save-"));
+  for (const d of ["src", ".venv/bin", "apps/backend/app", "apps/backend/.venv/bin", "apps/webapp/src", "apps/webapp/.next/server"]) mkdirSync(join(dir, "run/target", d), { recursive: true });
+  mkdirSync(join(dir, "runs/7"), { recursive: true });
+  execFileSync("bash", ["-euo", "pipefail", "-c", save], { cwd: dir, env: { PATH: "/usr/bin:/bin", runs: join(dir, "runs"), run_id: "7" } });
+  expect(readdirSync(join(dir, "runs/7/run/target"), { recursive: true, encoding: "utf8" }).sort()).toEqual(["apps", "apps/backend", "apps/backend/app", "apps/webapp", "apps/webapp/src", "src"]);
+});
+
 // The store moved out of .cache. Its 3.9 GB of packages go with it, and the old one stays for a run that started before.
 test.skipIf(process.platform !== "darwin")("local-run.sh fills the pnpm store once, from the one it had in .cache or else from the Mac's own", () => {
   const local = readFileSync(new URL("../local-run.sh", import.meta.url), "utf8");

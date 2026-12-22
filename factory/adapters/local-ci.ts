@@ -56,9 +56,11 @@ export function makeLocalCi(env: NodeJS.ProcessEnv, secretDir: string, dirs = { 
       return loadRecord(builtRun(run));
     },
     // A resumed run: puts back run/ (clone, git dir, Claude session). The stop file goes: that run stopped at the limit, this one goes on.
+    // No .venv, of any folder of the target: its scripts name the slot it was made in, and install makes it again. local-run.sh saves none,
+    // but the runs it saved before did keep those that are not in the target's top folder.
     async restoreRun(run) {
       const from = builtRun(run);
-      cpSync(from, join(process.cwd(), RUN_DIR), { recursive: true, verbatimSymlinks: true, filter: (src) => src !== join(from, "stop") });
+      cpSync(from, join(process.cwd(), RUN_DIR), { recursive: true, verbatimSymlinks: true, filter: (src) => src !== join(from, "stop") && basename(src) !== ".venv" });
     },
   };
 }
