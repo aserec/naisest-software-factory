@@ -50,6 +50,10 @@ test("a provider with onlyHarness serves only that harness, and never the judge"
   expect(() => loadRouter(undefined, pinned)).not.toThrow();
   expect(() => loadSeams(edited("seams.yml", "keyEnv: TENSORX_API_KEY,", "keyEnv: TENSORX_API_KEY, onlyHarness: pi,"))).toThrow("seams.yml judgeModel: provider tensorx works only with harness pi");
 });
+test("router.yml may set max effort, and an unknown effort is refused", () => {
+  expect(loadRouter(edited("router.yml", "model: claude-sonnet-5-6, effort: xhigh", "model: claude-sonnet-5-6, effort: max")).high.author.effort).toBe("max");
+  expect(() => loadRouter(edited("router.yml", "model: claude-sonnet-5-6, effort: xhigh", "model: claude-sonnet-5-6, effort: ultra"))).toThrow(/high\.author\.effort/);
+});
 test("one row's author and reviewer may share a model family only at different efforts", () => {
   expect(() => loadRouter()).not.toThrow();
   expect(() => loadRouter(edited("router.yml", "model: claude-sonnet-5-6, effort: high", "model: claude-opus-5-6, effort: medium"))).toThrow("router.yml low: author and reviewer are both family opus at effort medium");

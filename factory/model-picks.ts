@@ -1,6 +1,6 @@
 // A target's Settings page may pick the author's and the reviewer's model and effort. The harness and the provider stay the router row's.
 // Light on purpose: the dashboard imports it, and config.ts imports every harness adapter.
-export const EFFORTS = ["medium", "high", "xhigh"] as const;
+export const EFFORTS = ["medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 export const PICK_ROLES = ["author", "reviewer"] as const;
 type PickRole = (typeof PICK_ROLES)[number];
