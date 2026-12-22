@@ -52,6 +52,7 @@ export function factorySettings(env: NodeJS.ProcessEnv, hooksDir: string, cwd: s
   // A local run: pnpm reads and writes the shared store (in reads above), and takes its store lock in a fixed dir in /tmp,
   // as the gate's pnpm does. Without them any pnpm install, such as adding a dependency to the lockfile, fails with
   // ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK (ticket 438). pnpm 12 names the lock dir with the uid.
+  // The store must be outside the checkout's .cache: withRootReads denies that dir, and no allowRead inside it wins over the deny.
   if (env.FACTORY_PNPM_STORE) {
     const locks = uid === undefined ? [] : [`/tmp/pnpm-store-operation-locks-${uid}`, `/private/tmp/pnpm-store-operation-locks-${uid}`];
     settings.sandbox.filesystem.allowWrite = [env.FACTORY_PNPM_STORE, ...locks];

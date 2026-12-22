@@ -31,11 +31,21 @@ target=${FACTORY_TARGET:?set FACTORY_TARGET to the name of a file in targets/}
 : "${FACTORY_DASHBOARD_TOKEN:?FACTORY_DASHBOARD_TOKEN is not set}"
 secrets="$root/.cache/tmp${slot:+/${slot#-}}" # under the only dir the CI adapter reads secret files from
 mkdir -p "$secrets"
-# A copy-on-write clone of your pnpm store, so sandboxed installs reuse it instead of downloading every package.
-store="$root/.cache/pnpm-store"
-if [ ! -d "$store/v11" ] && [ -d "$HOME/Library/pnpm/store/v11" ]; then # macOS only; elsewhere pnpm fills it
-  echo "== copying the pnpm store (first run only)"
-  mkdir -p "$store" && cp -cR "$HOME/Library/pnpm/store/v11" "$store/"
+# The pnpm store all local runs share: the agents' pnpm, the install and the gate.
+# Not in .cache: the agents' sandbox denies that whole dir (rootReads), and a deny inside the readable checkout wins over allowRead.
+store="${XDG_DATA_HOME:-$HOME/.local/share}/software-factory/pnpm-store"
+# The first run on macOS fills it with a copy-on-write clone of the store it had in .cache, or else of your own, so installs
+# reuse it instead of downloading every package. The clone gets its name once it is complete, since two slots can start at
+# once. A failed one stops no run: pnpm downloads what is missing.
+if [ ! -d "$store/v11" ] && [ "$(uname)" = Darwin ]; then
+  for from in "$root/.cache/pnpm-store/v11" "$HOME/Library/pnpm/store/v11"; do
+    [ -d "$from" ] || continue
+    echo "== copying the pnpm store (first run only)"
+    mkdir -p "$store" "$store.$$"
+    if cp -cR "$from" "$store.$$/" && [ ! -d "$store/v11" ]; then mv "$store.$$/v11" "$store/"; fi
+    rm -rf "$store.$$"
+    break
+  done
 fi
 mkdir -p "$store"
 # One shared git copy of each target, which every run's clone borrows from (sharedRepo in factory/repo.ts).

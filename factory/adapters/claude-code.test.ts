@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { rootReads } from "../sandbox";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -366,6 +367,26 @@ test("on a local run the author's pnpm uses the gate's shared store, so it can a
   expect(fs.allowRead).toContain("/home/a/pnpm-store"); // the sandbox hides HOME, and a write there needs the read too
   expect(codeEnv({ tools: "code" }, "/w/run/target", {})).not.toHaveProperty("pnpm_config_store_dir"); // CI: no shared store
   expect(factorySettings({}, "/opt/hooks", "/w/run/target").sandbox.filesystem).not.toHaveProperty("allowWrite");
+});
+
+// The store was in the checkout's .cache, which rootReads denies, and that deny wins over an allowRead inside it. The agent's pnpm
+// saved a package there and could not read it back: "failed to import ... Operation not permitted" on every new dependency.
+test("no deny in a local run's finished settings covers the pnpm store local-run.sh names, and .cache stays denied", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "home-")));
+  const root = join(home, "factory");
+  mkdirSync(join(root, ".cache/tmp"), { recursive: true });
+  writeFileSync(join(root, ".cache/factory.db"), "");
+  writeFileSync(join(root, ".gitignore"), ".cache/\n");
+  execFileSync("git", ["init", "-q", root]);
+  const script = readFileSync(fileURLToPath(new URL("../../local-run.sh", import.meta.url)), "utf8");
+  const store = execFileSync("bash", ["-c", `${/^store=.*$/m.exec(script)![0]}\nprintf %s "$store"`], { encoding: "utf8", env: { HOME: home, root } });
+  const fs = withRootReads(factorySettings({ HOME: home, FACTORY_PNPM_STORE: store }, "/opt/hooks", join(root, "run/target")), rootReads(root)).sandbox.filesystem;
+  const denied = (path: string) => fs.denyRead.filter((d: string) => path === d || path.startsWith(`${d}/`));
+  expect(denied(store)).toEqual([]);
+  expect(fs.allowRead).toContain(store);
+  expect(fs.allowWrite).toContain(store);
+  expect(denied(join(root, ".cache/tmp/gh"))).not.toEqual([]);
+  expect(denied(join(root, ".cache/factory.db"))).not.toEqual([]);
 });
 
 test("on macOS the agent may open unix sockets in Claude Code's per-user TMPDIR too", () => {

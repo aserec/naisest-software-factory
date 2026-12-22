@@ -1,7 +1,9 @@
 // Trigger callers can set any CI variable. Every factory job must start node and pnpm through `env -i`
 // with a fixed allowlist, so NODE_OPTIONS, npm_config_*, PATH and the like never reach them.
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { loadSeams, providerKeys } from "./config";
@@ -80,6 +82,26 @@ test("local-run.sh marks a run ok only when its last step was decision", () => {
   const ok = tail.indexOf('touch "$runs/$run_id/ok"');
   expect(ok).toBeGreaterThan(0);
   expect(tail.slice(0, ok)).toMatch(/\[ "\$last" = decision \] \|\| exit 0\n$/);
+});
+
+// The store moved out of .cache. Its 3.9 GB of packages go with it, and the old one stays for a run that started before.
+test.skipIf(process.platform !== "darwin")("local-run.sh fills the pnpm store once, from the one it had in .cache or else from the Mac's own", () => {
+  const local = readFileSync(new URL("../local-run.sh", import.meta.url), "utf8");
+  const end = 'mkdir -p "$store"\n';
+  const block = local.slice(local.indexOf("\nstore="), local.indexOf(`\n${end}`) + 1 + end.length);
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const root = join(home, "factory"), shared = join(home, ".local/share/software-factory");
+  const fill = () => execFileSync("bash", ["-euo", "pipefail", "-c", block], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home, root } });
+  const put = (dir: string, name: string) => { mkdirSync(join(dir, "v11"), { recursive: true }); writeFileSync(join(dir, "v11", name), name); };
+  put(join(home, "Library/pnpm/store"), "own");
+  put(join(root, ".cache/pnpm-store"), "earlier");
+  expect(fill()).toContain("copying the pnpm store");
+  expect(readdirSync(join(shared, "pnpm-store/v11"))).toEqual(["earlier"]);
+  expect(readdirSync(shared)).toEqual(["pnpm-store"]); // no half-made clone left
+  expect(existsSync(join(root, ".cache/pnpm-store/v11/earlier"))).toBe(true);
+  put(join(root, ".cache/pnpm-store"), "later");
+  expect(fill()).toBe("");
+  expect(readdirSync(join(shared, "pnpm-store/v11"))).toEqual(["earlier"]);
 });
 
 test("the allowlist drops NODE_OPTIONS, npm_config_* and the job PATH", () => {
