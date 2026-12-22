@@ -85,7 +85,7 @@ test("local-run.sh marks a run ok only when its last step was decision", () => {
 });
 
 // em-nucleo has its Python in apps/backend and its webapp in apps/webapp. A pattern for the target's top folder kept that .venv, whose
-// scripts name the slot it was made in, and 900 MB of build output a run. Only on a Mac: a CI image may have no rsync.
+// scripts name the slot it was made in, and 300 MB of build output a run. Only on a Mac: a CI image may have no rsync.
 test.skipIf(process.platform !== "darwin")("local-run.sh saves a run without the .venv and the .next of any folder of the target", () => {
   const local = readFileSync(new URL("../local-run.sh", import.meta.url), "utf8");
   const save = /^rsync .*$/m.exec(local)?.[0] ?? "";
