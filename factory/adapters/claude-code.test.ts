@@ -324,6 +324,13 @@ test("each ticket of a target with testEnv gets its own value, so two branches n
   expect(codeEnv({ tools: "code" }, "/w/run/target", { FACTORY_TARGET: "github_sample", FACTORY_WORK_ITEM_IID: "1" })).not.toHaveProperty("TEST_DATABASE_URL");
 });
 
+test("two runs of a target at once get their own ports from {port} in testEnv, so their test servers never collide", () => {
+  const port = (slot?: string) => codeEnv({ tools: "code" }, "/w/run/target", { FACTORY_TARGET: "github_user_sample", FACTORY_WORK_ITEM_IID: "1", FACTORY_PORT: slot }).E2E_WEB_PORT;
+  expect(port("3910")).toBe("13910");
+  expect(port("3911")).toBe("13911");
+  expect(port()).toBe("13910");
+});
+
 test("on a local run the agent reads the Mac's Corepack cache, since Corepack cannot download pnpm through the sandbox", () => {
   const local = { HOME: "/home/a", FACTORY_PNPM_STORE: "/w/pnpm-store" };
   expect(codeEnv({ tools: "code" }, "/w/run/target", local).COREPACK_HOME).toBe("/home/a/.cache/node/corepack");

@@ -39,6 +39,12 @@ Do these steps for each new target repo. Replace `<name>` with the target name.
 
 - [ ] Add `targets/<name>.yml` on the machine that runs the factory. Git ignores it, so it stays out of this repo. Copy `factory/fixtures/targets/gitlab_sample.yml`. Set `projectPath`, `baseBranch` (the branch the factory clones, targets and merges into, for example `develop`; required), `defaultApprover` (a real GitLab username), `jobImage` (must be the image in `.gitlab-ci.yml`), `maxChangedLines` (optional; leave it out for no line limit), `protectedPaths` (`.factory/**` is always added), `dependencyFiles` and `language` (optional, for example `Spanish`: the agents write comments, questions, commit messages and pull requests in it; leave it out for English).
 - [ ] `<name>` must match the file name. Other names stop the job.
+- [ ] Two runs at once (`maxRuns`, default 2) share the machine's ports and databases on a local run. Write `{port}` in the `preview` command and `previewUrl` of `.factory.yml`, and give each run its own test database and test server ports with `testEnv` in the target file. `{port}` is the run's own port and `{ticket}` its ticket. A target that cannot do this needs `maxRuns: 1`.
+  ```yaml
+  testEnv:
+    TEST_DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app_{port}_test
+    PLAYWRIGHT_PORT: "1{port}" # 13910 for the first run, 13911 for the second
+  ```
 
 ## 3. Schedules
 

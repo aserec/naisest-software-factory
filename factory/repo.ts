@@ -109,8 +109,9 @@ export function sandboxSettings(dir: string, home: string, store?: string, platf
   };
 }
 
-// The longest one target command (install, lint, test, build) may take. em-nucleo's pnpm test took 29.5 min on 2026-12-13, so 30 cut it.
-const COMMAND_LIMIT_MS = 60 * 60_000;
+// The longest one target command (install, lint, test, build) may take. em-nucleo's pnpm test took 55 to 57 min alone on
+// 2026-12-21, and two runs at once make it slower, so 60 would cut it.
+const COMMAND_LIMIT_MS = 120 * 60_000;
 
 // A local run's Playwright browsers, linked into a dir under the throwaway HOME. A target whose install runs
 // `playwright install` finds them there: its download host is not on the allowlist (ticket 58). Playwright takes a lock in
