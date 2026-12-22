@@ -1,11 +1,11 @@
-# Claude Code on the team plan writes and reviews: Sonnet 5.5 implements, Opus 5.5 reviews.
+# Claude Code on the team plan writes and reviews: Sonnet 5.6 implements, Opus 5.6 reviews.
 low:
-  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: high }
-  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: medium }
+  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-6, effort: high }
+  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-6, effort: medium }
   mayAutoMerge: true
 high:
-  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: xhigh }
-  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-5, effort: high }
+  author: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-6, effort: xhigh }
+  reviewer: { harness: claude-code, provider: team-plan, model: claude-opus-5-6, effort: high }
   mayAutoMerge: false
-writer: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-5, effort: high }
+writer: { harness: claude-code, provider: team-plan, model: claude-sonnet-5-6, effort: high }
 effortBump: 8

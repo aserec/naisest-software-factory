@@ -6,7 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends jq unzip bubblewrap socat ripgrep \
  && rm -rf /var/lib/apt/lists/*
 # npm puts both CLIs in /usr/local/bin, which is on the fixed PATH of every factory command.
-RUN npm install -g @anthropic-ai/claude-code@2.1.316 @earendil-works/pi-coding-agent@1.4.0 \
+RUN npm install -g @anthropic-ai/claude-code@2.1.355 @earendil-works/pi-coding-agent@1.4.0 \
  && npm cache clean --force
 # uv and Python for Python targets. The sandbox reaches PyPI but not the Python downloads, so
 # Python is in the image: uv finds python3.15 on PATH, as a target's .python-version asks. Bump uv with the targets' required-version.

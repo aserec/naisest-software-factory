@@ -13,11 +13,11 @@ import { harnessContract } from "./harness.contract";
 
 // Manual job only (contract-real in .gitlab-ci.yml): it makes real model calls.
 // Claude Code needs CLAUDE_CODE_OAUTH_TOKEN. Pi needs TENSORX_API_KEY and CONTRACT_PI_MODEL (a model TensorX serves).
-const teamPlan: Provider = { name: "team-plan", api: "anthropic", keyEnv: "CLAUDE_CODE_OAUTH_TOKEN", models: { "claude-sonnet-5-5": "claude" } };
+const teamPlan: Provider = { name: "team-plan", api: "anthropic", keyEnv: "CLAUDE_CODE_OAUTH_TOKEN", models: { "claude-sonnet-5-6": "sonnet", "claude-opus-5-6": "opus" } };
 const tensorx: Provider = { name: "tensorx", api: "openai", baseUrl: "https://api.tensorx.ai/v1", keyEnv: "TENSORX_API_KEY", models: {} };
 
-describe.skipIf(!process.env.FACTORY_CONTRACT_REAL)("real Claude Code harness", () => {
-  harnessContract(() => claudeCode, { model: { provider: teamPlan, model: "claude-sonnet-5-5", effort: "medium" }, unserved: { provider: teamPlan, model: "no-such-model" } });
+describe.skipIf(!process.env.FACTORY_CONTRACT_REAL).each(Object.keys(teamPlan.models))("real Claude Code harness %s", (model) => {
+  harnessContract(() => claudeCode, { model: { provider: teamPlan, model, effort: "medium" }, unserved: { provider: teamPlan, model: "no-such-model" } });
 });
 
 describe.skipIf(!process.env.FACTORY_CONTRACT_REAL)("real Pi harness", () => {
