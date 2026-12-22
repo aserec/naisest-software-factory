@@ -7,6 +7,7 @@ import { SWITCHES, type ControlRequest } from "../run-events";
 import type { FactoryState, SwitchName, Ticket, TicketRef } from "../seams";
 import { controls, type StepContext } from "./context";
 import { buildRunOf } from "./change-text";
+import { dropRunsOf, savedRuns } from "../worker";
 import { ACTIVE_STATES, applyOutcome, closedNow, endRun, mayStart, readyActor, RESTART_MS, startStopped } from "./run";
 
 // The runs with no step running. A running run's own steps check for itself.
@@ -36,6 +37,23 @@ export async function endClosedRuns(ctx: StepContext): Promise<TicketRef[]> {
     }
   }
   return ended;
+}
+
+// The poller of local-factory.sh: a merge closes the ticket ("Closes #n"), and no run follows it. Its saved runs, 1-2 GB each,
+// would stay until KEEP_RUNS_DAYS. They go a day after the close: a ticket closed by mistake and opened again can still go on.
+// `alive`: the tickets that run now, such as a finish run that reads its build run.
+// Returns the deleted run ids. A failure is only logged: the next poll tries again.
+export const CLOSED_GRACE_MS = 24 * 60 * 60_000;
+export async function dropClosedRuns(ctx: StepContext, alive: TicketRef[], runsDir?: string, queueDir?: string): Promise<string[]> {
+  try {
+    const mine = `${ctx.target.projectPath}#`;
+    if (!savedRuns(runsDir).some((r) => r.ticket.startsWith(mine))) return [];
+    const closed = (await ctx.tracker.listClosed(100)).filter((t) => !t.open && t.closedAt && Date.now() - Date.parse(t.closedAt) >= CLOSED_GRACE_MS && !alive.includes(t.ref));
+    return dropRunsOf(closed.map((t) => mine + t.ref), runsDir, queueDir);
+  } catch (e) {
+    console.log(`Deleting the saved runs of closed tickets failed: ${errText(e)}`);
+    return [];
+  }
 }
 
 // The poller: a person merged a waiting change by hand. The webhook (event.ts changeEvent) starts the finish run at once;

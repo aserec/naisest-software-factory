@@ -1,12 +1,12 @@
 import { loadSeams } from "./config";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { QueuedRun } from "./adapters/local-ci";
 import { FACTORY_ROOT, SECRET_DIR, STATE_DIR } from "./repo";
 import { BUILD_STEPS } from "./steps/run";
-import { dropBlockedRuns, handler, improveDue, KEEP_RUNS_DAYS, machineHost, nextId, pruneRuns, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
+import { dropBlockedRuns, dropRunsOf, handler, improveDue, KEEP_RUNS_DAYS, machineHost, nextId, pruneRuns, runImprove, runOne, runShort, stepEnv, takeQueue, targetLock, tickTarget, type Exec, type Live } from "./worker";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "worker-"));
 const base = { GL_TOKEN: "glpat-x", FACTORY_DASHBOARD_TOKEN: "dash", TENSORX_API_KEY: "tx" };
@@ -263,6 +263,28 @@ test("dropBlockedRuns deletes every run of a ticket whose newest run ended block
   // pruneRuns drops them too, also the run the caller names, which is the run that just blocked.
   savedRun(runs, "8", "g/r#140", true, 0, "blocked");
   expect(pruneRuns(runs, queue, new Date(), ["8"]).sort()).toEqual(["4", "5", "8"]);
+});
+
+test("dropRunsOf deletes every saved run of the work items it gets, except one a queued run names", () => {
+  const runs = tmp(), queue = tmp();
+  savedRun(runs, "1", "g/r#58", true);
+  savedRun(runs, "2", "g/r#58", false);
+  savedRun(runs, "3", "g/r#5", true); // another ticket, and another target's ticket with the same number
+  savedRun(runs, "4", "g/other#58", true);
+  savedRun(runs, "5", "g/r#77", true);
+  savedRun(runs, "6", "", false);
+  writeFileSync(join(runs, "last-id"), "6");
+  writeFileSync(join(queue, "1-a.json"), JSON.stringify({ kind: "finish", target: "t", ticket: "77", buildRun: "5" }));
+  expect(dropRunsOf(["g/r#58", "g/r#77"], runs, queue).sort()).toEqual(["1", "2"]);
+  expect(readdirSync(runs).sort()).toEqual(["3", "4", "5", "6", "last-id"]);
+});
+
+test("savedRuns and pruneRuns go on when another process deletes a run meanwhile", () => {
+  const runs = tmp();
+  savedRun(runs, "1", "g/r#1", true);
+  symlinkSync(join(runs, "gone"), join(runs, "2")); // listed, but not there any more
+  expect(pruneRuns(runs, tmp())).toEqual([]);
+  expect(readdirSync(runs)).toContain("1");
 });
 
 test("a saved run deletes the older runs of its ticket", async () => {

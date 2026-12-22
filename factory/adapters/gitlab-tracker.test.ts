@@ -62,8 +62,8 @@ describe("tickets", () => {
     expect(last().url).toContain("labels=factory_ready&state=opened&order_by=created_at&sort=asc");
   });
   test("listClosed reads closed tickets, newest first, with no writes", async () => {
-    routes["/projects/7/issues"] = { body: [issue({ iid: 5, state: "closed", description: null })] };
-    expect(await tracker().listClosed(30)).toMatchObject([{ ref: "5", body: "", open: false }]);
+    routes["/projects/7/issues"] = { body: [issue({ iid: 5, state: "closed", description: null, closed_at: "2026-12-20T10:00:00Z" })] };
+    expect(await tracker().listClosed(30)).toMatchObject([{ ref: "5", body: "", open: false, closedAt: "2026-12-20T10:00:00Z" }]);
     expect(last().method).toBe("GET");
     expect(last().url).toContain("state=closed&order_by=updated_at&sort=desc&per_page=30");
   });

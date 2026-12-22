@@ -3,9 +3,10 @@
 // (insteadOf, extraHeader) or run code (fsmonitor, diff.external, textconv, filters, hooks).
 import { setTimeout as wait } from "node:timers/promises";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, sep } from "node:path";
+import { basename, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SANDBOX_RULES_PATH, localCorepackHome, sandboxDenyRead, testEnv } from "./sandbox";
 import { SRT } from "./srt";
@@ -170,18 +171,70 @@ export function gitRepo(dir: string, gitDir: string, url: string, token: string,
     if (r.code !== 0) throw new Error(`git ${args.find((a) => !a.startsWith("-")) ?? ""} failed: ${r.out.slice(-500)}`);
     return r.out;
   };
+  // A local run's shared copy of the target (local-run.sh sets FACTORY_GIT_CACHE): one bare repo per target with the branch's
+  // history, updated before each clone. Clones borrow its objects (git alternates), so a run downloads and saves only what is
+  // new. em-nucleo is 450 MB: each run kept it twice, and once more per mergeBase. No sandbox may write there, and it holds no
+  // token. It keeps every object (gc.pruneExpire never), as a saved run may still need one.
+  // Only a shortcut: when the update fails the clone gets the rest from the server, and clone() goes on without a damaged copy.
+  const sharedRepo = async (ref: string): Promise<string | undefined> => {
+    const cache = env.FACTORY_GIT_CACHE;
+    if (!cache) return undefined;
+    if (!isAbsolute(cache)) throw new Error("FACTORY_GIT_CACHE must be an absolute path");
+    const shared = join(cache, `${basename(url, ".git")}-${createHash("sha256").update(url).digest("hex").slice(0, 8)}.git`);
+    // What a killed run left: a half-made copy, or a lock that would stop every later update.
+    const stale = (path: string) => {
+      if ((statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) < Date.now() - 3_600_000) rmSync(path, { recursive: true, force: true });
+    };
+    const update = (to: string) => git(["-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false", "--git-dir", to, "fetch", "-q", "--no-tags", url, `+refs/heads/${ref}:refs/heads/${ref}`], auth, ".");
+    try {
+      mkdirSync(cache, { recursive: true });
+      for (const n of readdirSync(cache)) if (n.startsWith("new-")) stale(join(cache, n));
+      stale(join(shared, `refs/heads/${ref}.lock`));
+      if (existsSync(shared)) await update(shared);
+      else {
+        const made = mkdtempSync(join(cache, "new-"));
+        try {
+          await git(["init", "-q", "--bare", made], {}, ".");
+          await git(["--git-dir", made, "config", "gc.pruneExpire", "never"], {}, ".");
+          await update(made);
+          try {
+            renameSync(made, shared);
+          } catch (e) {
+            if (!existsSync(shared)) throw e; // else a parallel run made it first: that one serves
+          }
+        } finally {
+          rmSync(made, { recursive: true, force: true });
+        }
+      }
+    } catch (e) {
+      console.log(`The shared copy of the target was not updated: ${String(e).slice(0, 300)}`);
+    }
+    return existsSync(shared) ? shared : undefined;
+  };
   const ours = ["--git-dir", gitDir, "--work-tree", dir];
   const who = { GIT_AUTHOR_NAME: "Software Factory", GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: "Software Factory", GIT_COMMITTER_EMAIL: email };
   return {
     async clone(ref) {
       if (existsSync(dir)) return;
-      await git(["clone", "--depth", "1", "--branch", ref, url, dir], auth, ".");
-      // Our git dir takes the exact commit the clone got: a second clone of the branch could get a newer one.
-      // The clone is fresh here, so its .git is still the one git wrote.
-      const sha = (await git(["rev-parse", "HEAD"])).trim();
-      await git(["init", "-q", "--bare", gitDir], {}, ".");
-      await git(["--git-dir", gitDir, "fetch", "-q", "--depth", "1", url, sha], auth);
-      await git(["--git-dir", gitDir, "update-ref", "--no-deref", "HEAD", sha]);
+      const download = async (shared?: string) => {
+        await git(["clone", "--depth", "1", "--branch", ref, ...(shared ? ["--reference", shared] : []), url, dir], auth, ".");
+        // Our git dir takes the exact commit the clone got: a second clone of the branch could get a newer one.
+        // The clone is fresh here, so its .git is still the one git wrote.
+        const sha = (await git(["rev-parse", "HEAD"])).trim();
+        await git(["init", "-q", "--bare", gitDir], {}, ".");
+        if (shared) writeFileSync(join(gitDir, "objects/info/alternates"), `${shared}/objects\n`);
+        await git(["--git-dir", gitDir, "fetch", "-q", "--depth", "1", url, sha], auth);
+        await git(["--git-dir", gitDir, "update-ref", "--no-deref", "HEAD", sha]);
+      };
+      const shared = await sharedRepo(ref);
+      try {
+        await download(shared);
+      } catch (e) {
+        if (!shared) throw e;
+        console.log(`The clone from the shared copy failed, so this run downloads the whole target: ${String(e).slice(0, 300)}`);
+        for (const d of [dir, gitDir]) rmSync(d, { recursive: true, force: true });
+        await download();
+      }
       // A bare clone has no index. Start it from the base commit, so `add -A` keeps tracked files under ignored paths and submodules.
       await git([...ours, "read-tree", "HEAD"]);
       appendFileSync(join(gitDir, "info/exclude"), "\n/run/\n"); // run/test-changes.md is a note, not part of the change. Root only: src/run/ is code
@@ -223,7 +276,8 @@ export function gitRepo(dir: string, gitDir: string, url: string, token: string,
     // merge base by itself. `merge-tree --merge-base` would say so directly, but it needs git 2.40 and the runner has 2.39.
     // Conflicted files keep git's markers.
     async mergeBase(branch) {
-      await git(["--git-dir", gitDir, "fetch", "-q", "--depth", "1", url, `refs/heads/${branch}`], auth);
+      // The base is a detached HEAD and no ref, so git would tell the server it has nothing and download the whole target again.
+      await git(["--git-dir", gitDir, "fetch", "-q", "--depth", "1", "--negotiation-tip=HEAD", url, `refs/heads/${branch}`], auth);
       const theirs = (await git(["--git-dir", gitDir, "rev-parse", "FETCH_HEAD"])).trim();
       await git([...ours, "add", "-A"]);
       const mine = (await git([...ours, "commit-tree", (await git([...ours, "write-tree"])).trim(), "-p", "HEAD", "-m", "work tree"], who)).trim();

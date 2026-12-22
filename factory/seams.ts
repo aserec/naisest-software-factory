@@ -25,6 +25,7 @@ export interface Ticket {
   assignees: PersonRef[]; url: string;
   epic?: boolean; // the ticket has sub-tickets: a person splits the work, the factory never starts it
   owner?: string; // the ID of the local factory that took the ticket (owner.ts)
+  closedAt?: string; // set by listClosed
 }
 export interface Comment { author: PersonRef; byFactory: boolean; body: string; at: string; relayed?: true } // relayed: a person's 👍 on a Teams relay comment (relay.ts)
 

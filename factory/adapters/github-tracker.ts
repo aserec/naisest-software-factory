@@ -22,14 +22,14 @@ const checked = (text: string) => {
 };
 
 // An issue in plain fields, from REST or GraphQL.
-interface Issue { number: number; title: string; body: string | null; open: boolean; labels: string[]; assignees: string[]; url: string; createdAt: string; subIssues: number }
+interface Issue { number: number; title: string; body: string | null; open: boolean; labels: string[]; assignees: string[]; url: string; createdAt: string; closedAt?: string | null; subIssues: number }
 // The fields of GitHub's JSON the factory reads.
 type Login = { login: string };
-interface RestIssue { number: number; title: string; body: string | null; state: string; html_url: string; created_at: string; labels?: (string | { name: string })[]; assignees?: Login[]; pull_request?: unknown; repository_url?: string; sub_issues_summary?: { total: number } }
+interface RestIssue { number: number; title: string; body: string | null; state: string; html_url: string; created_at: string; closed_at?: string | null; labels?: (string | { name: string })[]; assignees?: Login[]; pull_request?: unknown; repository_url?: string; sub_issues_summary?: { total: number } }
 interface GraphIssue { number: number; title: string; body: string | null; state: string; url: string; createdAt: string; labels: { nodes: { name: string }[] }; assignees: { nodes: Login[] }; subIssuesSummary?: { total: number } }
 interface RestComment { id: number; user: Login; body: string | null; created_at: string; updated_at?: string; reactions?: Record<string, number> }
 const fromRest = (i: RestIssue): Issue => ({
-  number: i.number, title: i.title, body: i.body, open: i.state === "open", url: i.html_url, createdAt: i.created_at,
+  number: i.number, title: i.title, body: i.body, open: i.state === "open", url: i.html_url, createdAt: i.created_at, closedAt: i.closed_at,
   labels: (i.labels ?? []).map((l) => (typeof l === "string" ? l : l.name)), assignees: (i.assignees ?? []).map((a) => a.login), subIssues: i.sub_issues_summary?.total ?? 0,
 });
 
@@ -42,6 +42,7 @@ function toTicket(i: Issue, boardState?: FactoryState | null): Ticket {
     marks: MARKS.filter((m) => i.labels.includes(markLabel(m))),
     tags: i.labels.filter((l) => !l.startsWith("factory_")),
     assignees: i.assignees, url: i.url, epic: i.subIssues > 0, owner: ownerOf(i.labels),
+    ...(i.closedAt && { closedAt: i.closedAt }),
   };
 }
 

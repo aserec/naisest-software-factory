@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -363,6 +364,109 @@ test("mergeBase keeps the work tree as it is when the base branch has not moved"
   expect(readFileSync(join(dir, "mine.txt"), "utf8")).toBe("new\n");
   expect(await repo.readBase("a.txt")).toBe("a\n");
 });
+
+// A server repo with a 1 MB file that does not compress, and a way to move its master branch. More than 100 files: git
+// unpacks a smaller download into loose objects, which hide a second download of the same files.
+function bigServer() {
+  const root = mkdtempSync(join(tmpdir(), "repo-big-"));
+  const seed = join(root, "seed"), server = join(root, "server.git");
+  const commit = (msg: string) => (git(seed, "add", "."), git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg));
+  git(root, "init", "-q", "-b", "master", seed);
+  writeFileSync(join(seed, "big.bin"), randomBytes(1_000_000));
+  for (let i = 0; i < 150; i++) writeFileSync(join(seed, `f${i}.txt`), `${i}\n`);
+  writeFileSync(join(seed, "a.txt"), "a\nb\nc\n");
+  commit("base");
+  git(root, "clone", "-q", "--bare", seed, server);
+  const move = (text: string) => (writeFileSync(join(seed, "theirs.txt"), text), commit(text), git(seed, "push", "-q", server, "master"));
+  return { root, url: `file://${server}`, server, move };
+}
+// The bytes of a git dir's own objects, without what it borrows.
+const objectBytes = (gitDir: string) => (readdirSync(join(gitDir, "objects"), { recursive: true }) as string[]).map((f) => statSync(join(gitDir, "objects", f))).filter((s) => s.isFile()).reduce((n, s) => n + s.size, 0);
+
+// em-nucleo 170: its git dir held the same 450 MB seven times, once per mergeBase.
+test("mergeBase downloads what is new on the base branch, not the whole target again", async () => {
+  const { root, url, move } = bigServer();
+  const dir = join(root, "run/target"), gitDir = join(root, "run/target.git");
+  const repo = gitRepo(dir, gitDir, url, "tok", process.env);
+  await repo.clone("master");
+  for (const text of ["one", "two", "three"]) {
+    move(text);
+    expect(await repo.mergeBase("master")).toEqual([]);
+    expect(readFileSync(join(dir, "theirs.txt"), "utf8")).toBe(text);
+  }
+  expect(objectBytes(gitDir)).toBeLessThan(1_500_000);
+}, 30_000);
+
+test("with FACTORY_GIT_CACHE every clone borrows from one shared copy, and the diff, the merge and the push still work", async () => {
+  const { root, url, server, move } = bigServer();
+  const env = { ...process.env, FACTORY_GIT_CACHE: join(root, "cache") };
+  const run = (n: string) => ({ dir: join(root, n, "target"), gitDir: join(root, n, "target.git"), repo: gitRepo(join(root, n, "target"), join(root, n, "target.git"), url, "tok", env) });
+  // Two runs that start at once make the shared copy once.
+  const [a, b] = [run("a"), run("b")];
+  await Promise.all([a.repo.clone("master"), b.repo.clone("master")]);
+  expect(readdirSync(env.FACTORY_GIT_CACHE)).toHaveLength(1);
+  const shared = join(env.FACTORY_GIT_CACHE, readdirSync(env.FACTORY_GIT_CACHE)[0]);
+  expect(shared).toMatch(/server-[0-9a-f]{8}\.git$/);
+  for (const r of [a, b]) for (const g of [r.gitDir, join(r.dir, ".git")]) expect(objectBytes(g)).toBeLessThan(100_000);
+  // The agent's clone still shows one commit, as a clone with no shared copy does.
+  expect(git(a.dir, "log", "--oneline").split("\n")).toHaveLength(1);
+  // A later run updates it, and gets the new commit.
+  move("one");
+  const c = run("c");
+  await c.repo.clone("master");
+  expect(git(shared, "rev-parse", "master")).toBe(git(server, "rev-parse", "master"));
+  expect(readFileSync(join(c.dir, "theirs.txt"), "utf8")).toBe("one");
+  // The first run goes on: it merges the moved base, and pushes one commit on top of it.
+  writeFileSync(join(a.dir, "a.txt"), "a\nMINE\nc\n");
+  move("two");
+  expect(await a.repo.mergeBase("master")).toEqual([]);
+  expect(readFileSync(join(a.dir, "theirs.txt"), "utf8")).toBe("two");
+  expect((await a.repo.diff()).numstat.split("\0").filter(Boolean)).toEqual(["1\t1\ta.txt"]);
+  const sha = await a.repo.commitAndPush("factory/8-test", "change");
+  expect(git(server, "rev-parse", `${sha}^`)).toBe(git(server, "rev-parse", "master"));
+  expect(git(server, "fsck", "--connectivity-only")).not.toContain("missing");
+  // The shared copy keeps what it has when git cleans it up: a saved run may need an object no branch names any more.
+  expect(git(shared, "config", "gc.pruneExpire")).toBe("never");
+}, 30_000);
+
+test("a shared copy that cannot be updated or is damaged does not stop the clone, and what a killed run left goes after an hour", async () => {
+  const { root, url, move } = bigServer();
+  const cache = join(root, "cache");
+  const env = { ...process.env, FACTORY_GIT_CACHE: cache };
+  const age = (path: string, minutes: number) => utimesSync(path, new Date(Date.now() - minutes * 60_000), new Date(Date.now() - minutes * 60_000));
+  const half = (n: string, minutes: number) => (mkdirSync(join(cache, n), { recursive: true }), age(join(cache, n), minutes));
+  half("new-old", 90);
+  half("new-now", 0);
+  await gitRepo(join(root, "a/target"), join(root, "a/target.git"), url, "tok", env).clone("master");
+  expect(readdirSync(cache).filter((n) => n.startsWith("new-"))).toEqual(["new-now"]);
+  // A killed git left its lock, so no update gets through: the clone still gets the newest commit, from the server.
+  const shared = join(cache, readdirSync(cache).find((n) => n.startsWith("server-"))!);
+  const lock = join(shared, "refs/heads/master.lock");
+  writeFileSync(lock, "");
+  half("new-old", 90); // also once there is a shared copy
+  move("one");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await gitRepo(join(root, "b/target"), join(root, "b/target.git"), url, "tok", env).clone("master");
+    expect(log.mock.calls.flat().join()).toContain("The shared copy of the target was not updated");
+    expect(readFileSync(join(root, "b/target/theirs.txt"), "utf8")).toBe("one");
+    expect(readdirSync(cache).filter((n) => n.startsWith("new-"))).toEqual(["new-now"]);
+    age(lock, 90);
+    await gitRepo(join(root, "d/target"), join(root, "d/target.git"), url, "tok", env).clone("master");
+    expect(git(shared, "rev-parse", "master")).toBe(git(join(root, "d/target"), "rev-parse", "HEAD"));
+    // Damaged: its packs are gone, but it still names the commits. The run downloads the whole target, and borrows nothing.
+    for (const f of readdirSync(join(shared, "objects/pack"))) rmSync(join(shared, "objects/pack", f), { force: true });
+    log.mockClear();
+    const dir = join(root, "e/target");
+    await gitRepo(dir, `${dir}.git`, url, "tok", env).clone("master");
+    expect(log.mock.calls.flat().join()).toContain("this run downloads the whole target");
+    for (const g of [join(dir, ".git"), `${dir}.git`]) expect(existsSync(join(g, "objects/info/alternates"))).toBe(false);
+    expect(git(dir, "status", "--short")).toBe("");
+  } finally {
+    log.mockRestore();
+  }
+  await expect(gitRepo(join(root, "c/target"), join(root, "c/target.git"), url, "tok", { ...process.env, FACTORY_GIT_CACHE: "cache" }).clone("master")).rejects.toThrow("absolute path");
+}, 60_000);
 
 test("a command past its limit is stopped, with the processes it started", async () => {
   const dir = mkdtempSync(join(tmpdir(), "repo-test-"));
