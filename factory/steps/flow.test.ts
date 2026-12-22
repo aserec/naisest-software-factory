@@ -786,13 +786,13 @@ test("an author that changes no code twice blocks the ticket with its answer", a
   expect(w.states.at(-1)).toBe("blocked");
   expect(w.workItemComments.at(-1)).toContain("The author changed no code after 2 asks. Its last answer: 1. Which list?");
 });
-test("the author's first run gets 250 turns: a ticket across backend, webapp and e2e ran out at 150", async () => {
+test("the author's first run gets 400 turns: a ticket ran out at 250, and max effort makes more tool calls", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" } }));
-  expect(w.claudeRuns.find((j) => !j.resume && j.maxTurns > 15)).toMatchObject({ maxTurns: 250 });
+  expect(w.claudeRuns.find((j) => !j.resume && j.maxTurns > 15)).toMatchObject({ maxTurns: 400 });
 });
-test("a fix round gives the author 50 turns", async () => {
+test("a fix round gives the author 100 turns", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[{ blocking: true, text: "bug" }], []] }));
-  expect(w.claudeRuns.find((j) => j.resume)).toMatchObject({ maxTurns: 50 });
+  expect(w.claudeRuns.find((j) => j.resume)).toMatchObject({ maxTurns: 100 });
 });
 test("a resume runs the .factory.yml commands read before the agent ran, not the restored clone's", async () => {
   const first = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, prepare: "limit" }));

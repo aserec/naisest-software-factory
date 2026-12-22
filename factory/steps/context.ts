@@ -209,7 +209,7 @@ export async function fix(ctx: StepContext, feedback: string): Promise<HarnessRe
   if (!resume) throw new Error("The run record has no author session to fix");
   const preview = !!f.commands?.preview;
   writeShooter(ctx.dir, f.commands);
-  const job = { tools: "code" as const, resume, prompt: `${prompt("fix")}${localSection(await ctx.repo.readBase(localPath("author")))}\n\n${rootLine(ctx.dir)}\n\n<feedback>\n${feedback}\n</feedback>`, cwd: ctx.dir, maxTurns: 50, commands: agentCommands(f.commands), ...(preview && { preview }) };
+  const job = { tools: "code" as const, resume, prompt: `${prompt("fix")}${localSection(await ctx.repo.readBase(localPath("author")))}\n\n${rootLine(ctx.dir)}\n\n<feedback>\n${feedback}\n</feedback>`, cwd: ctx.dir, maxTurns: 100, commands: agentCommands(f.commands), ...(preview && { preview }) };
   // Each fix is its own "patch" step on the dashboard, inside the review or gate step that asked for it.
   // Its tool calls and usage go to the patch step.
   return withStep(ctx, "patch", () => agent(ctx, "author", modelRow(ctx).author, job), {
