@@ -7,7 +7,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const sha = need(facts(ctx).mergedSha, "merged commit");
   const status = await waitFor(ctx, () => ctx.codeHost.checks({ branch, sha }));
   save(ctx, "verify", { status });
-  // A repo with no CI runs no main pipeline: the gate on the change was the last check.
+  // No workflow runs on the merged commit: the gate on the change was the last check.
   if (status === "green" || status === "absent") {
     const smoke = await runSmoke(ctx, branch);
     return smoke === undefined ? NEXT : revertAndBlock(ctx, sha, `The smoke test \`${facts(ctx).commands!.smoke}\` failed on ${branch} after the merge:\n${smoke.slice(-2000)}\n\n`);

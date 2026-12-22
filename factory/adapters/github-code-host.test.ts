@@ -124,6 +124,42 @@ describe("checks", () => {
     delete routes[`${R}/actions/workflows`];
     expect(await host().checks({ change: "5", sha: "h" })).toBe("running");
   });
+  // An open pull request from factory/8-x, and a commit of the base branch, in a repo with one workflow for each of these events.
+  // On any other commit its files run on every push, so a read of the wrong commit shows.
+  const waitsFor = async (events: string[], base = "develop") => {
+    const paths = events.map((_, i) => `.github/workflows/w${i}.yml`);
+    withChecks([]);
+    routes[`${R}/pulls/5`] = { head: { sha: "h", ref: "factory/8-x" } };
+    routes[`${R}/actions/workflows`] = { workflows: paths.map((path) => ({ state: "active", path })) };
+    routes[`${R}/contents/.github/workflows`] = paths.map((path) => ({ path }));
+    events.forEach((on, i) => (routes[`${R}/contents/${paths[i]}`] = (call: { path: string }) => `on: ${call.path.endsWith("?ref=h") ? on : "push"}\njobs: {}\n`));
+    return [await host().checks({ change: "5", sha: "h" }), await host().checks({ branch: base, sha: "h" })];
+  };
+  test.each([
+    ["once a pull request is closed", "{ pull_request: { types: [closed] } }"],
+    ["on a timer or by hand", '{ schedule: [{ cron: "0 5 * * *" }], workflow_dispatch: null }'],
+    ["on a tag", '{ push: { tags: ["v*"] } }'],
+  ])("a workflow that runs only %s gives no check to an open pull request or to the base branch: absent at once", async (_when, on) => {
+    expect(await waitsFor([on])).toEqual(["absent", "absent"]);
+  });
+  test("a workflow on pushes to the base branch gives its commits a check, and a pull request none", async () => {
+    expect(await waitsFor(["{ push: { branches: [develop] } }"])).toEqual(["absent", "running"]);
+  });
+  test("a branch called like a number matches as the workflow writes it", async () => {
+    expect(await waitsFor(["{ push: { branches: [5.0] } }"], "5.0")).toEqual(["absent", "running"]);
+  });
+  test.each(["pull_request", "[pull_request, workflow_dispatch]", "{ pull_request: { types: [opened, labeled] } }", "{ pull_request: { types: [labeled] } }", "{ pull_request: { types: [] } }", "{ pull_request_target: null }"])("a workflow on pull requests, %s, gives a pull request a check, and the base branch none", async (on) => {
+    expect(await waitsFor([on])).toEqual(["running", "absent"]);
+  });
+  test.each(["push", "[push, pull_request]", '{ push: { branches: ["**"] } }', "{ push: { branches: [refs/heads/develop] } }", "{ push: { branches: [] } }", '{ push: { tags: ["v*"], branches-ignore: [docs] } }'])("a workflow on pushes to any branch, %s, gives both a check", async (on) => {
+    expect(await waitsFor([on])).toEqual(["running", "running"]);
+  });
+  test.each(["deployment_status", "[create, workflow_dispatch]", "{ push: ["])("a workflow on an event the factory does not know, or that it cannot parse, may give a check: %s", async (on) => {
+    expect(await waitsFor([on])).toEqual(["running", "running"]);
+  });
+  test("one workflow that runs on the commit is enough, after another that does not", async () => {
+    expect(await waitsFor(["{ pull_request: { types: [closed] } }", "pull_request"])).toEqual(["running", "absent"]);
+  });
   test("an active workflow whose file is only on another branch is absent: the commit gets no check from it", async () => {
     withChecks([]);
     routes[`${R}/actions/workflows`] = { workflows: [{ state: "active", path: ".github/workflows/ci.yml" }] };
