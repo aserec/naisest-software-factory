@@ -60,7 +60,7 @@ describe("/api/settings", () => {
 
   it("saves the author's and reviewer's models for the factory, refuses a bad pick, and none falls back to router.yml", async () => {
     const opts = ((await (await GET()).json()) as Record<string, { modelOptions: { author: { model: string; models: object } } }>).demo.modelOptions;
-    expect(opts.author.model).toBe("claude-sonnet-5-5");
+    expect(opts.author.model).toBe("claude-sonnet-5-6");
     expect(Object.keys(opts.author.models)).toContain("claude-opus-5-5");
     expect((await put({ target: "demo", thresholds: {}, models: { author: { model: "claude-opus-5-5", effort: "high", extra: 1 } } })).status).toBe(204);
     const state = await (await control.GET(new Request("http://x/api/factory/control?target=demo"))).json();
