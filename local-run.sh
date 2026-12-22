@@ -140,9 +140,10 @@ if [ "$last" = blocked ]; then
   exit 0
 fi
 # As the worker does: keep run/ without node_modules or .venv (its scripts name this slot's path; install rebuilds it), with `ok` once decision ended well, for a later round or resume.
-# .next is the target's build output, about 900 MB a run; the gate builds it again.
+# .next is the target's build output, about 900 MB a run; the gate builds it again. Neither has a leading slash: they may sit in any
+# folder of the target, such as apps/backend.
 mkdir -p "$runs/$run_id"
-rsync -a --delete --exclude /target/node_modules --exclude /target/.venv --exclude /target/.next run/ "$runs/$run_id/run/"
+rsync -a --delete --exclude /target/node_modules --exclude .venv --exclude .next run/ "$runs/$run_id/run/"
 prune_runs
 [ "$pipeline" = build ] || exit 0 # only a build run vouches with `ok`, as in the worker
 # And only once its decision step ran, as the worker's decisionOk: a round the event step did not start saved only its
