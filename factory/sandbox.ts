@@ -44,6 +44,12 @@ const slotRuns = (cwd: string, slots: string) => {
 export const sandboxDenyRead = (cwd: string, slots = SLOTS_DIR) => [...RULES.filesystem.denyRead, `${ROOT}/.git`, `${ROOT}/.cache/tmp`, `${ROOT}.tmp`,
   ...[dirname(cwd), ...slotRuns(cwd, slots)].flatMap((run) => Object.values(HARNESS_HOMES).map((h) => join(run, h)))];
 
+// The shared git copy a local run's clone borrows from (sharedRepo in repo.ts): without the read every git command in the
+// clone fails. Read from the factory's own git dir next to the clone, which no agent can write, and never from the clone's .git.
+export const borrowedGit = (cwd: string): string[] => {
+  try { return [dirname(readFileSync(`${cwd}.git/objects/info/alternates`, "utf8").trim())]; } catch { return []; }
+};
+
 // The clone is <ROOT>/run/target. With blockReadsOutsideWorkingDirectories, a tool that looks for config up the tree
 // (browserslist in a vite build, tsconfig) gets EPERM on ROOT's files and fails. So the agent may read ROOT, but not what
 // git ignores there: .env files, certificates, .cache (the dashboard db), deploy/runner. run/ and slots/ hold the clones.

@@ -308,10 +308,10 @@ function queuedRuns(queueDir: string): Set<string> {
   return named;
 }
 // The saved run ids, newest first, each with its ticket (record.json's workItem) and whether its record ends blocked.
-function savedRuns(runsDir: string): { id: string; ticket: string; blocked: boolean }[] {
+export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean }[] {
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir)
-    .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n)).isDirectory())
+    .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n), { throwIfNoEntry: false })?.isDirectory()) // the poll may delete one meanwhile (dropRunsOf)
     .sort((a, b) => Number(b) - Number(a))
     .map((id) => {
       try {
@@ -340,6 +340,16 @@ export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): strin
   return gone;
 }
 
+// A closed ticket is done: nothing resumes it, finishes it or starts a round on it (finishMerged and pollRequests read open
+// tickets only). Deletes every saved run of these work items, except one a queued run names. dropClosedRuns (steps/poller.ts)
+// calls this from a local poll. Returns the deleted run ids.
+export function dropRunsOf(workItems: string[], runsDir = RUNS_DIR, queueDir = QUEUE_DIR): string[] {
+  const queued = queuedRuns(queueDir);
+  const gone = savedRuns(runsDir).filter((r) => workItems.includes(r.ticket) && !queued.has(r.id)).map((r) => r.id);
+  for (const id of gone) rmSync(join(runsDir, id), { recursive: true, force: true });
+  return gone;
+}
+
 // Each saved run is a whole clone of the target (1-2 GB), so the runs dir must not keep them all. Per ticket
 // (record.json's workItem) the newest run stays, and the newest build run marked ok, the only one a resume, a
 // request round or a finish run reads. A run a queued run names, and the runs in keep, stay too. Every other run
@@ -352,15 +362,16 @@ export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Da
   const old = now.getTime() - KEEP_RUNS_DAYS * 24 * 60 * 60 * 1000;
   for (const { id: r, ticket } of savedRuns(runsDir)) {
     const dir = join(runsDir, r);
+    const fresh = (statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= old;
     const ok = existsSync(join(dir, "ok"));
     let stays = kept.has(r);
     if (!newest.has(ticket)) {
       newest.add(ticket);
-      stays ||= statSync(dir).mtimeMs >= old;
+      stays ||= fresh;
     }
     if (ok && !newestOk.has(ticket)) {
       newestOk.add(ticket);
-      stays ||= statSync(dir).mtimeMs >= old;
+      stays ||= fresh;
     }
     if (stays) continue;
     rmSync(dir, { recursive: true, force: true });

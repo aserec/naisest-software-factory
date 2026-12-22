@@ -164,6 +164,8 @@ Four scheduled jobs run for each target (see `docs/add-a-repo.md`). With `ci: lo
 
 At most 2 runs at once per target, and one run per work item.
 
+On a Mac, `local-run.sh` keeps one shared git copy of each target in `~/.local/share/software-factory/git`. Every run's clone borrows its git data from it, so a run downloads and saves only what is new. Each run still has its own files. Do not delete that folder by hand while `.cache/runs` or `slots` holds a run that may go on: its clone needs it. The local poll deletes the saved runs of a work item a day after it is closed, so one closed by mistake can still go on. The saved runs of an open one go after 5 days.
+
 The poller also carries out the dashboard's resume and restart requests (see below), so a request waits up to a minute.
 
 ## The dashboard

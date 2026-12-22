@@ -7,7 +7,7 @@ import type { TicketRef } from "../seams";
 import { isMain, takeSnapshot, controls, type StepContext } from "./context";
 import { pollRequests, replyOnChanges } from "./requests";
 import { ACTIVE_STATES, activeRuns, limitResetAt, maxRuns, mayStart, readyActor } from "./run";
-import { endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns, resumeRelayed, resumeSwitchedOff } from "./poller";
+import { dropClosedRuns, endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns, resumeRelayed, resumeSwitchedOff } from "./poller";
 import type { CiRunner } from "../seams";
 import { resumeWaiting } from "./resume-waiting";
 
@@ -103,6 +103,8 @@ async function tick(ctx: StepContext, idle = false, alive: TicketRef[] = []) {
     const revived = idle ? await restartDeadRuns(ctx, alive) : [];
     if (idle) console.log(`Started again the tickets whose local run died: ${revived.join(", ") || "none"}`);
     console.log(`Ended runs whose work item or change a person closed: ${(await endClosedRuns(ctx)).join(", ") || "none"}`);
+    // Before finishMerged: no finish run this tick starts can miss its build run.
+    if (idle) console.log(`Deleted the saved runs of closed tickets: ${(await dropClosedRuns(ctx, alive)).join(", ") || "none"}`);
     console.log(`Started finish runs for changes a person merged: ${(await finishMerged(ctx)).join(", ") || "none"}`);
     console.log(`Set ready the tickets the dashboard asked for: ${(await handleReadyRequests(ctx)).join(", ") || "none"}`);
     const asked = await handleRequests(ctx);

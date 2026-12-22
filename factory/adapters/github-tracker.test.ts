@@ -227,3 +227,8 @@ describe.each([["labels", undefined], ["board", 5]])("listOpen in %s mode", (_, 
     expect(calls.filter((c) => c.path.includes("/issues?"))).toHaveLength(1);
   });
 });
+
+test("listClosed says when each work item closed", async () => {
+  rest[`GET /repos/${REPO}/issues?state=closed&sort=updated&direction=desc&per_page=30`] = [issue({ number: 7, state: "closed", closed_at: "2026-12-20T10:00:00Z" }), issue({ number: 6, state: "closed", pull_request: {} })];
+  expect(await makeGitHubTracker(gh, REPO).listClosed(30)).toMatchObject([{ ref: "7", open: false, closedAt: "2026-12-20T10:00:00Z" }]);
+});

@@ -1,8 +1,16 @@
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { main, pollReady } from "./poll";
 import { md, noteText } from "../conversation";
-import { endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns } from "./poller";
+import { dropClosedRuns, endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns } from "./poller";
 import { resumeWaiting } from "./resume-waiting";
+// The real function, recorded: a --list poll must name the tickets that run now.
+vi.mock("./poller", async (load) => {
+  const real = await load<typeof import("./poller")>();
+  return { ...real, dropClosedRuns: vi.fn(real.dropClosedRuns) };
+});
 import { BOT, fakeCtx, fakeWorld, noteIn } from "./test-helpers";
 import { HttpError } from "../errors";
 import { fakeDashboard } from "../fakes";
@@ -721,5 +729,50 @@ test("an error in the replies is logged and the tick goes on", async () => {
   } finally {
     vi.unstubAllEnvs();
     log.mockRestore();
+  }
+});
+
+// A merge closes the ticket and no run follows it, so its saved clone stayed for KEEP_RUNS_DAYS: 51 GB on one Mac.
+test("a local poll deletes the saved runs of closed tickets, a day after the close, and keeps those of tickets that run now", async () => {
+  const runs = mkdtempSync(join(tmpdir(), "runs-")), queue = mkdtempSync(join(tmpdir(), "queue-"));
+  const ctx = fakeCtx({ running: 0 });
+  const saved = (id: string, workItem: string) => (mkdirSync(join(runs, id, "run"), { recursive: true }), writeFileSync(join(runs, id, "run", "record.json"), JSON.stringify({ workItem, steps: [{ step: "decision" }] })));
+  let reads = 0;
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  ctx.tracker.listClosed = async () => (reads++, [{ ref: "1", open: false, closedAt: ago(25) }, { ref: "2", open: false, closedAt: ago(25) }, { ref: "4", open: false, closedAt: ago(23) }, { ref: "5", open: true, closedAt: ago(25) }] as never);
+  expect(await dropClosedRuns(ctx, [], runs, queue)).toEqual([]);
+  saved("10", "other/repo#1");
+  expect(await dropClosedRuns(ctx, [], runs, queue)).toEqual([]);
+  expect(reads).toBe(0); // no saved run of this target: no request to the tracker
+  for (const [id, ref] of [["11", "1"], ["12", "2"], ["13", "3"], ["14", "4"], ["15", "5"]]) saved(id, `${ctx.target.projectPath}#${ref}`);
+  expect(await dropClosedRuns(ctx, ["2"], runs, queue)).toEqual(["11"]); // 2 runs now: its finish run reads run 12
+  expect(readdirSync(runs).sort()).toEqual(["10", "12", "13", "14", "15"]);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    ctx.tracker.listClosed = async () => { throw new Error("rate limit"); };
+    expect(await dropClosedRuns(ctx, [], runs, queue)).toEqual([]); // the rest of the poll goes on
+    expect(log.mock.calls.flat().join()).toContain("rate limit");
+  } finally {
+    log.mockRestore();
+  }
+  expect(readdirSync(runs).sort()).toEqual(["10", "12", "13", "14", "15"]);
+});
+
+test("only a --list poll deletes saved runs, and it passes on the tickets that run now", async () => {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const quiet = [vi.spyOn(console, "log").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
+  const argv = process.argv, drop = vi.mocked(dropClosedRuns);
+  try {
+    drop.mockClear();
+    await main(fakeCtx({ running: 0 }));
+    expect(drop).not.toHaveBeenCalled(); // the CI poll: the worker prunes its own runs
+    process.argv = [...argv, "--list", "--alive=7,9"];
+    drop.mockResolvedValueOnce([]);
+    await main(fakeCtx({ running: 0 }));
+    expect(drop.mock.calls.map((c) => c[1])).toEqual([["7", "9"]]);
+  } finally {
+    process.argv = argv;
+    for (const s of quiet) s.mockRestore();
+    vi.unstubAllEnvs();
   }
 });

@@ -4,7 +4,7 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOKS_DIR, TSX_IMPORT, guardReady, runCommand } from "../agents";
 import { pumpInbox } from "../inbox";
-import { SANDBOX_RULES_PATH, localCorepackHome, rootReads, sandboxDenyRead, testEnv } from "../sandbox";
+import { SANDBOX_RULES_PATH, borrowedGit, localCorepackHome, rootReads, sandboxDenyRead, testEnv } from "../sandbox";
 import { MAC_LOOKUPS, shellQuote } from "../repo";
 import { withBrowserServer } from "../browser-server";
 import { startDockerProxy, type DockerProxy } from "../docker-proxy";
@@ -47,7 +47,7 @@ export function factorySettings(env: NodeJS.ProcessEnv, hooksDir: string, cwd: s
   const browsers = [env.PLAYWRIGHT_BROWSERS_PATH, platform === "darwin" && env.HOME ? join(env.HOME, "Library/Caches/ms-playwright") : undefined];
   // A Python target's .venv/bin/python links into uv's Python dir: "Failed to query Python interpreter" without it.
   const uvPython = env.UV_PYTHON_INSTALL_DIR ?? (env.HOME ? join(env.HOME, ".local/share/uv/python") : undefined);
-  const reads = [prefix, ...browsers, uvPython, localCorepackHome(env), env.FACTORY_PNPM_STORE].filter((d): d is string => !!d && !!env.HOME && d.startsWith(`${env.HOME}${sep}`));
+  const reads = [prefix, ...browsers, uvPython, localCorepackHome(env), env.FACTORY_PNPM_STORE, ...borrowedGit(cwd)].filter((d): d is string => !!d && !!env.HOME && d.startsWith(`${env.HOME}${sep}`));
   if (reads.length) settings.sandbox.filesystem.allowRead = reads;
   // A local run: pnpm reads and writes the shared store (in reads above), and takes its store lock in a fixed dir in /tmp,
   // as the gate's pnpm does. Without them any pnpm install, such as adding a dependency to the lockfile, fails with

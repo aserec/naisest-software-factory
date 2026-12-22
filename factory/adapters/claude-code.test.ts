@@ -1,5 +1,5 @@
 import { rootReads } from "../sandbox";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -305,6 +305,26 @@ test("an nvm node under HOME gets its install dir readable in the sandbox; a nod
 test("uv's Python dir under HOME is readable in the sandbox, since a target's .venv/bin/python links into it", () => {
   const s = factorySettings({ HOME: "/home/a" }, "/opt/hooks", "/w/run/target", undefined, false, "linux", [], "/usr/local/bin/node");
   expect(s.sandbox.filesystem.allowRead).toEqual(["/home/a/.local/share/uv/python"]);
+});
+
+test("the shared git copy a local run's clone borrows from is readable in the sandbox, and not writable", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const cwd = join(home, "f/run/target"), shared = join(home, ".local/share/software-factory/git/r-1.git");
+  mkdirSync(`${cwd}.git/objects/info`, { recursive: true });
+  mkdirSync(join(cwd, ".git/objects/info"), { recursive: true });
+  // The clone's own .git is the agent's to write: what it names there opens nothing.
+  writeFileSync(join(cwd, ".git/objects/info/alternates"), `${home}/secret/objects\n`);
+  const settings = () => factorySettings({ HOME: home, FACTORY_PNPM_STORE: "/c/store" }, "/opt/hooks", cwd).sandbox.filesystem;
+  expect(settings().allowRead.join()).not.toMatch(/software-factory|secret/);
+  writeFileSync(`${cwd}.git/objects/info/alternates`, `${shared}/objects\n`);
+  expect(settings().allowRead).toContain(shared); // this target's copy, not the dir with every target's
+  expect(settings().allowRead.join()).not.toContain("secret");
+  expect(settings().allowWrite.join()).not.toContain(shared);
+  expect(sandboxSettings(cwd, "/tmp/h", "/c/store").filesystem.allowWrite.join()).not.toContain(shared);
+  // rootReads denies .cache in the readable checkout, and that deny wins over allowRead: the copy must be somewhere else.
+  const script = readFileSync(fileURLToPath(new URL("../../local-run.sh", import.meta.url)), "utf8");
+  expect(script).toContain('gitcache="${XDG_DATA_HOME:-$HOME/.local/share}/software-factory/git"');
+  expect(script).toContain('FACTORY_GIT_CACHE="$gitcache"');
 });
 
 test("Chromium under HOME is readable in the sandbox: the browsers dir and, on macOS, the default dir its links point to", () => {

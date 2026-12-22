@@ -33,6 +33,7 @@ function toTicket(w: any): Ticket {
     assignees: (w.assignees ?? []).map((a: { username: string }) => a.username),
     url: w.web_url,
     owner: ownerOf(labels),
+    ...(w.closed_at && { closedAt: w.closed_at }),
   };
 }
 
