@@ -38,11 +38,12 @@ store="${XDG_DATA_HOME:-$HOME/.local/share}/software-factory/pnpm-store"
 # reuse it instead of downloading every package. The clone gets its name once it is complete, since two slots can start at
 # once. A failed one stops no run: pnpm downloads what is missing.
 if [ ! -d "$store/v11" ] && [ "$(uname)" = Darwin ]; then
-  for from in "$root/.cache/pnpm-store/v11" "$HOME/Library/pnpm/store/v11"; do
-    [ -d "$from" ] || continue
+  for src in "$root/.cache/pnpm-store/v11" "$HOME/Library/pnpm/store/v11"; do
+    [ -d "$src" ] || continue
     echo "== copying the pnpm store (first run only)"
     mkdir -p "$store" "$store.$$"
-    if cp -cR "$from" "$store.$$/" && [ ! -d "$store/v11" ]; then mv "$store.$$/v11" "$store/"; fi
+    # The mv fails when the clone of another slot got the name just before: this run goes on with that one.
+    if cp -cR "$src" "$store.$$/" && [ ! -d "$store/v11" ]; then mv "$store.$$/v11" "$store/" || true; fi
     rm -rf "$store.$$"
     break
   done
