@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { loadSeams, providerKeys } from "./config";
@@ -114,6 +114,37 @@ test.skipIf(process.platform !== "darwin")("local-run.sh fills the pnpm store on
   put(join(root, ".cache/pnpm-store"), "later");
   expect(fill()).toBe("");
   expect(readdirSync(join(shared, "pnpm-store/v11"))).toEqual(["earlier"]);
+});
+
+// The whole script, in a factory of its own under a HOME that has the Mac's own pnpm store and no shared one. Its `node` passes every step.
+// `bin`: more commands that stand in for the Mac's.
+function firstRun(bin: Record<string, string> = {}) {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const put = (path: string, text: string, mode?: number) => { mkdirSync(dirname(join(home, path)), { recursive: true }); writeFileSync(join(home, path), text, { mode }); };
+  put("factory/local-run.sh", readFileSync(new URL("../local-run.sh", import.meta.url), "utf8"));
+  put("factory/targets/t.yml", "");
+  put("Library/pnpm/store/v11/own", "");
+  for (const [name, body] of Object.entries({ node: "exit 0", ...bin })) put(`bin/${name}`, `#!/bin/sh\n${body}\n`, 0o755);
+  const out = execFileSync("bash", [join(home, "factory/local-run.sh"), "100"], {
+    encoding: "utf8",
+    env: { PATH: `${join(home, "bin")}:/usr/bin:/bin`, HOME: home, FACTORY_TARGET: "t", GL_TOKEN: "x", FACTORY_DASHBOARD_TOKEN: "x" },
+  });
+  return { steps: [...out.matchAll(/^== (\S+)$/gm)].map((m) => m[1]), shared: join(home, ".local/share/software-factory") };
+}
+
+// The copy's loop took the name of the variable that holds the step to start from, so the run looked for a step called like the store: em-nucleo 100.
+test.skipIf(process.platform !== "darwin")("local-run.sh runs every step in the run that fills the pnpm store", () => {
+  const { steps, shared } = firstRun();
+  expect(readdirSync(join(shared, "pnpm-store/v11"))).toEqual(["own"]);
+  expect(steps).toEqual(BUILD_STEPS);
+});
+
+// Two slots start at once, and the other one's store gets its name just before this one's: em-nucleo 123.
+test.skipIf(process.platform !== "darwin")("local-run.sh goes on with the pnpm store another slot filled first, and leaves no clone of its own", () => {
+  const { steps, shared } = firstRun({ mv: 'v11="$HOME/.local/share/software-factory/pnpm-store/v11"; mkdir -p "$v11" && touch "$v11/other" && exec /bin/mv "$@"' });
+  expect(steps).toEqual(BUILD_STEPS);
+  expect(readdirSync(shared)).toEqual(["pnpm-store"]);
+  expect(readdirSync(join(shared, "pnpm-store/v11"))).toEqual(["other"]);
 });
 
 test("the allowlist drops NODE_OPTIONS, npm_config_* and the job PATH", () => {
