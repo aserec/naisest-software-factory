@@ -1,5 +1,6 @@
 // Changes are GitHub pull requests. Checks are the commit's check runs and commit statuses (GitHub Actions and others).
 import { setTimeout as wait } from "node:timers/promises";
+import { parse } from "yaml";
 import { isNotFound } from "../errors";
 import { AI_LINE, noQuickActions } from "../conversation";
 import type { GitHub } from "../github";
@@ -11,19 +12,46 @@ const ASSETS = "factory-assets"; // the branch that holds attached images, so th
 
 // The fields of a GitHub commit the factory reads.
 type Commit = { sha: string; commit?: { message?: string; author?: { email?: string; date?: string }; committer?: { date?: string } } };
+
+// Whether a workflow may give a check to the head of an open pull request (branch is its own), or else to a commit of the base
+// branch. No only when that is sure: an event or a filter it does not know counts as a check to come. Throws when it is no workflow.
+// ponytail: a branch pattern, or a ref written whole, counts as a match, and paths are not read. Match them when a target waits an hour for nothing.
+const NOT_BY_A_COMMIT = ["schedule", "workflow_dispatch", "workflow_call", "workflow_run", "repository_dispatch", "release", "issues", "issue_comment"];
+function mayCheck(workflow: string, branch: string, isChange: boolean): boolean {
+  // failsafe reads every value as text, the way GitHub compares it: a branch called 5.0 is not the number 5.
+  const { on } = parse(workflow, { schema: "failsafe" });
+  const events = typeof on === "string" ? { [on]: "" } : Array.isArray(on) ? Object.fromEntries(on.map((e) => [e, ""])) : on;
+  const list = (x: unknown) => [x || []].flat() as string[]; // an empty list is no filter
+  return Object.entries<any>(events).some(([event, filter]) => {
+    if (NOT_BY_A_COMMIT.includes(event)) return false;
+    if (event === "pull_request" || event === "pull_request_target") return isChange && list(filter.types).join() !== "closed";
+    if (event !== "push") return true;
+    const branches = list(filter.branches);
+    if (branches.length) return branches.some((b) => b === branch || /[*?+[!\\]|^refs\//.test(b));
+    return !list(filter.tags).length || "branches-ignore" in filter;
+  });
+}
+
 export function makeGitHubCodeHost(gh: GitHub, repo: string, token: string, env: NodeJS.ProcessEnv, baseBranch: string, sleep: (ms: number) => Promise<unknown> = wait, commitEmail = FACTORY_GIT_EMAIL): CodeHost {
   const r = `/repos/${repo}`;
   const pr = (ref: string) => `${r}/pulls/${Number(ref)}`;
   const opened = (p: any) => ({ ref: String(p.number), url: p.html_url as string });
+  // The raw media type returns the file text itself, not JSON with base64.
+  const fileAt = async (path: string, ref: string) =>
+    (await gh.call("GET", `${r}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`, undefined, { Accept: "application/vnd.github.raw" })).text();
   let workflows: Promise<string[] | undefined> | undefined;
-  // An active workflow whose file is in the commit. GitHub lists a workflow pushed on any branch as active, and a
-  // commit without its file gets no check from it. A list or folder it cannot read counts as a workflow.
-  const hasWorkflows = async (sha: string) => {
+  // An active workflow whose file is in the commit and that may run on it. GitHub lists a workflow pushed on any branch as
+  // active, and a commit without its file gets no check from it. A list, folder or file it cannot read counts as a workflow.
+  const hasWorkflows = async (sha: string, branch: string, isChange: boolean) => {
     const active: string[] | undefined = await (workflows ??= gh.json("GET", `${r}/actions/workflows?per_page=100`).then((w) => w.workflows.filter((x: any) => x.state === "active").map((x: any) => x.path), () => undefined));
     if (!active) return true;
     if (active.length === 0) return false;
     const files: string[] | undefined = await gh.json("GET", `${r}/contents/.github/workflows?ref=${sha}`).then((f: any[]) => f.map((x) => x.path as string), (e) => (isNotFound(e) ? [] : undefined));
-    return !files || active.some((path) => files.includes(path));
+    if (!files) return true;
+    for (const path of active.filter((p) => files.includes(p))) {
+      if (await fileAt(path, sha).then((text) => mayCheck(text, branch, isChange)).catch(() => true)) return true;
+    }
+    return false;
   };
   const head = async (ref: string) => (await gh.json("GET", pr(ref))).head.sha as string;
   const branchSha = async (branch: string) => (await gh.json("GET", `${r}/git/ref/heads/${branch}`)).object.sha as string;
@@ -63,9 +91,9 @@ export function makeGitHubCodeHost(gh: GitHub, repo: string, token: string, env:
       if (results.some((s) => ["failure", "error", "timed_out", "action_required"].includes(s))) return "red";
       // A canceled main pipeline gives no result; a canceled change pipeline is red, as on GitLab.
       if (results.includes("cancelled")) return "change" in at ? "red" : "none";
-      // A repo with no active Actions workflow gets no check: say so now, not after the hour waitFor would wait.
+      // A commit that no Actions workflow runs on gets no check: say so now, not after the hour waitFor would wait.
       // ponytail: an outside app (Vercel and others) that posts statuses late is missed; it counts as no checks.
-      if (results.length === 0 && !(await hasWorkflows(at.sha))) return "absent";
+      if (results.length === 0 && !(await hasWorkflows(at.sha, "change" in at ? p.head.ref : at.branch, "change" in at))) return "absent";
       // GitHub runs no pull request CI while the change conflicts with its base: no result, so a person gets it and a conflict round starts.
       if (results.length === 0 && (p?.mergeable === false || p?.mergeable_state === "dirty")) return "none";
       if (results.length === 0 || results.some((s) => s === "pending" || s === "queued" || s === "in_progress")) return "running";
@@ -92,11 +120,9 @@ export function makeGitHubCodeHost(gh: GitHub, repo: string, token: string, env:
       }
       return { ok: false, error: "the branch update did not end within 5 minutes" };
     },
-    // The raw media type returns the file text itself, not JSON with base64.
     async readFile(path) {
       try {
-        const url = `${r}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(baseBranch)}`;
-        return await (await gh.call("GET", url, undefined, { Accept: "application/vnd.github.raw" })).text();
+        return await fileAt(path, baseBranch);
       } catch (e) {
         if (isNotFound(e)) return undefined;
         throw e;

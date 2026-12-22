@@ -196,7 +196,7 @@ test("a red merge request pipeline sends the change to a person", async () => {
 test("a repo with no CI merges alone on a green precommit gate, and finish merges with no pipeline to wait for", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, mrPipeline: "absent" }));
   expect(w.finishTriggered).toBe(true);
-  expect(w.record.steps.find((s) => s.step === "risk-check")?.data).toMatchObject({ rules: expect.arrayContaining([{ rule: "pipeline", passed: true, detail: "The repo has no CI, so the green precommit gate counts as the pipeline" }]) });
+  expect(w.record.steps.find((s) => s.step === "risk-check")?.data).toMatchObject({ rules: expect.arrayContaining([{ rule: "pipeline", passed: true, detail: "No workflow runs on this commit, so the green precommit gate counts as the pipeline" }]) });
   const f = await runFinishPipeline(fakeWorld({ mrPipeline: "absent", mainPipeline: "absent" }));
   expect(f.merged).toBe(true);
   expect(f.states).not.toContain("blocked");

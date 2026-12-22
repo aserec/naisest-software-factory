@@ -38,7 +38,7 @@ export const VISUAL_PROOF = {
   video: { name: "teacher opens the list", file: "list.webm" },
 };
 
-type Status = "success" | "failed" | "running" | "none" | "absent"; // absent: the repo has no CI
+type Status = "success" | "failed" | "running" | "none" | "absent"; // absent: no workflow runs on the commit
 export interface WorldOptions {
   settings?: TargetSettings; // the target's Settings page values in the dashboard's control answer; without it, 5 agent rounds keep the block tests short
   jev1?: { risk?: Risk; injectionYes?: number; clarity?: number } | "throw";
