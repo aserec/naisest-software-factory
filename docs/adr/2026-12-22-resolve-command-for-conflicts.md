@@ -18,11 +18,11 @@ The commands come from the dashboard's Settings page or from the `.factory.yml` 
 
 ## Why
 
-In em-nucleo, two pull requests that each bring a database migration both write it after the same one. When the first is merged, the second has to go after it, which changes the name of the migration before it in one file. From 2 to 22 December 2026, 48 merges left such a pair in conflict, and the conflict rounds for them took 58.8 hours. One round took 72 minutes on average, because the author, the review and the whole gate ran again.
+In one target, two pull requests that each bring a database migration both write it after the same one. When the first is merged, the second has to go after it, which changes the name of the migration before it in one file. From 2 to 22 December 2026, 48 merges left such a pair in conflict, and the conflict rounds for them took 58.8 hours. One round took 72 minutes on average, because the author, the review and the whole gate ran again.
 
 The factory knows nothing about migrations. The target's command does, and it exits with an error when the order of the two may matter.
 
-`resolveTest` is a key of its own, and not the gate's `test`, because the gate's checks on em-nucleo take from 16 to 120 minutes and `resolve` can only break the backend, whose checks take about ten.
+`resolveTest` is a key of its own, and not the gate's `test`, because the gate's checks on that target take from 16 to 120 minutes and `resolve` can only break the backend, whose checks take about ten.
 
 A change that merges with no conflict gets no new check today. A resolved round gets `resolveTest`, so it is checked more than that.
 
