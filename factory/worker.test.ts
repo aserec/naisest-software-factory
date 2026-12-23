@@ -319,6 +319,42 @@ test("dropBlockedRuns keeps a round that blocked after its push, also when the r
   expect(readdirSync(runs)).toEqual(["3"]);
 });
 
+// A paused run is ok too, for its resume. If that resume blocks or dies before a push, the next round starts from the run the change names.
+const PAUSES: [string, object[], string][] = [
+  ["before its push, the run before it", [{ step: "prepare-patch", data: { sessionId: "s", limit: true } }], "2"],
+  ["after its push, that round", [PUSHED, { step: "risk-check", data: { sessionId: "s", stopped: true } }], "3"],
+];
+test.each(PAUSES)("pruneRuns keeps a round that paused, and once its resume blocks, the run the change names: after a pause %s", (_n, pause, named) => {
+  const runs = tmp(), queue = tmp();
+  const round = (id: string, ok: boolean, ...steps: object[]) => {
+    savedRun(runs, id, "g/r#58", ok);
+    writeFileSync(join(runs, id, "run", "record.json"), JSON.stringify({ workItem: "g/r#58", steps: [...FIRST, { step: "event" }, ...pause, ...steps] }));
+  };
+  savedRun(runs, "2", "g/r#58", true);
+  round("3", true);
+  pruneRuns(runs, queue);
+  expect(readdirSync(runs)).toContain("3");
+  round("4", false, { step: "event" }, BLOCKED);
+  pruneRuns(runs, queue);
+  expect(readdirSync(runs)).toEqual([named]);
+});
+
+// The gate step is done, so the resume pushes nothing. Its decision step makes the change name the resumed run (steps/decision.ts).
+test("pruneRuns keeps a run that was resumed after its push and decided, when the round after it blocks", () => {
+  const runs = tmp(), queue = tmp();
+  const save = (id: string, ok: boolean, ...steps: object[]) => {
+    savedRun(runs, id, "g/r#58", ok);
+    writeFileSync(join(runs, id, "run", "record.json"), JSON.stringify({ workItem: "g/r#58", steps }));
+  };
+  const paused = [{ step: "event" }, PUSHED, { step: "risk-check", data: { sessionId: "s", stopped: true } }];
+  const resumed = [...paused, { step: "event" }, { step: "decision", data: { kind: "needs_approval", reasons: [] } }];
+  save("2", true, ...paused);
+  save("3", true, ...resumed);
+  save("4", false, ...resumed, { step: "event" }, BLOCKED);
+  pruneRuns(runs, queue);
+  expect(readdirSync(runs)).toEqual(["3"]);
+});
+
 test("dropRunsOf deletes every saved run of the work items it gets, except one a queued run names", () => {
   const runs = tmp(), queue = tmp();
   savedRun(runs, "1", "g/r#58", true);

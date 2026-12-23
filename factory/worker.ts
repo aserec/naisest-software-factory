@@ -309,7 +309,7 @@ function queuedRuns(queueDir: string): Set<string> {
 }
 // The saved run ids, newest first, each with its ticket (record.json's workItem) and whether its record ends blocked.
 // decided: the factory decided on the record's change and did not merge it, so a blocked record is of a round or a finish run on that change.
-// pushed: the run pushed its work, so the change names it.
+// pushed: the change names this run (runFacts in record.ts).
 export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean; decided: boolean; pushed: boolean }[] {
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir)
@@ -329,7 +329,7 @@ export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blo
 // A blocked run never continues: factory_ready starts a new run. So a ticket whose newest saved run ended blocked
 // loses all its saved runs, except one a queued run names. When that run was a round or a finish run, the change it worked on stays open, and a
 // request on it starts a round from the build run the change names (answerRequests in steps/requests.ts): that one stays too. It is the newest ok one
-// that did not block, or that blocked after its push.
+// that pushed. A run that paused before its push is ok too, for its resume, and no change names it.
 // local-run.sh calls this after each run; pruneRuns too.
 // Returns the deleted run ids.
 export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): string[] {
@@ -341,7 +341,7 @@ export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): strin
     seen.add(r.ticket);
     if (!r.blocked) continue;
     blocked.add(r.ticket);
-    const build = r.decided && runs.find((x) => x.ticket === r.ticket && (!x.blocked || x.pushed) && existsSync(join(runsDir, x.id, "ok")));
+    const build = r.decided && runs.find((x) => x.ticket === r.ticket && x.pushed && existsSync(join(runsDir, x.id, "ok")));
     if (build) kept.add(build.id);
   }
   const gone = runs.filter((r) => blocked.has(r.ticket) && !kept.has(r.id)).map((r) => r.id);
@@ -360,16 +360,16 @@ export function dropRunsOf(workItems: string[], runsDir = RUNS_DIR, queueDir = Q
 }
 
 // Each saved run is a whole clone of the target (1-2 GB), so the runs dir must not keep them all. Per ticket
-// (record.json's workItem) the newest run stays, and the newest build run marked ok, the only one a resume, a
-// request round or a finish run reads. A run a queued run names, and the runs in keep, stay too. Every other run
-// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. A blocked ticket's runs go (dropBlockedRuns),
-// also one in keep. Files such as last-id and improve-* stay. Returns the deleted run ids.
+// (record.json's workItem) the newest run stays, the newest build run marked ok, which a resume reads, and the newest
+// ok one that pushed: the change names it, so a request round and a finish run read it. A run a queued run names, and
+// the runs in keep, stay too. Every other run goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed.
+// A blocked ticket's runs go (dropBlockedRuns), also one in keep. Files such as last-id and improve-* stay. Returns the deleted run ids.
 export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Date(), keep: string[] = []): string[] {
   const gone = dropBlockedRuns(runsDir, queueDir);
   const kept = new Set([...keep, ...queuedRuns(queueDir)]);
-  const newest = new Set<string>(), newestOk = new Set<string>();
+  const newest = new Set<string>(), newestOk = new Set<string>(), newestPushed = new Set<string>();
   const old = now.getTime() - KEEP_RUNS_DAYS * 24 * 60 * 60 * 1000;
-  for (const { id: r, ticket } of savedRuns(runsDir)) {
+  for (const { id: r, ticket, pushed } of savedRuns(runsDir)) {
     const dir = join(runsDir, r);
     const fresh = (statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= old;
     const ok = existsSync(join(dir, "ok"));
@@ -380,6 +380,10 @@ export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Da
     }
     if (ok && !newestOk.has(ticket)) {
       newestOk.add(ticket);
+      stays ||= fresh;
+    }
+    if (ok && pushed && !newestPushed.has(ticket)) {
+      newestPushed.add(ticket);
       stays ||= fresh;
     }
     if (stays) continue;
