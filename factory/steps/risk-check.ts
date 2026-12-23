@@ -33,8 +33,10 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const diff = await ctx.repo.diff();
   const files = changedFiles(diff.numstat);
   // No workflow runs on this commit: the precommit gate, which ran the target's lint, test and build on this head, stands in for the pipeline.
+  // In a round that resolve resolved, the target's resolveTest ran on this head in its place.
   const gateStandsIn = checks === "absent" && f.gatePassed === true;
-  const rules = hardRules(files, diff.text, ctx.target, checks === "green" || gateStandsIn, gateStandsIn ? "No workflow runs on this commit, so the green precommit gate counts as the pipeline" : undefined);
+  const green = f.openRound?.resolved ? "the target's green resolveTest" : "the green precommit gate";
+  const rules = hardRules(files, diff.text, ctx.target, checks === "green" || gateStandsIn, gateStandsIn ? `No workflow runs on this commit, so ${green} counts as the pipeline` : undefined);
   const tests = !(files instanceof Error) && testOnly(files);
   for (const r of rules) emit(ctx, "rule_check", { rule: r.rule, passed: r.passed, detail: r.detail });
   // From the Settings page, which the agent cannot change. A bad value sends the change to a person in the decision step.

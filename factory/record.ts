@@ -14,8 +14,12 @@ export const RUN_DIR = "run";
 export interface Request { author: PersonRef; body: string; at: string; on: "work item" | "change" }
 // One round of @factory requests on the change: what was asked, and what it cost and found.
 // conflicts: a conflict round, which merges the base branch and resolves the conflicts; it has no requests.
+// conflictedFiles: what the merge left in conflict. marked: the ones of them with git's markers, before the target's resolve command ran.
+// resolved: that command left no conflict and resolveTest passed, so no agent changed the code, and the review and the gate's commands do not run again.
+// False once the author starts to work on the round.
+// edited: the ticket's text changed since the last round, and this round has no request, so its agents are the ones who read it.
 export interface RequestRound {
-  cursor: string; requests: Request[]; conflicts?: true; conflictedFiles?: string[]; costAtStart: number; tokensAtStart: { input: number; output: number };
+  cursor: string; requests: Request[]; conflicts?: true; conflictedFiles?: string[]; marked?: string[]; resolved?: boolean; edited?: true; costAtStart: number; tokensAtStart: { input: number; output: number };
   answer?: string; endedAt?: string; review?: number; gate?: number; costUsd?: number; tokens?: { input: number; output: number };
 }
 

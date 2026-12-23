@@ -2649,6 +2649,195 @@ test("a conflicted change gets one round from the poll that ends with a push, an
   expect(await pollRequests(w.ctx)).toEqual([]);
 });
 
+// A target with a resolve command: it takes the markers out of the files in `resolves`. `fails`: what a failing command prints.
+const RESOLVE = "make resolve";
+const RESOLVE_TEST = "make test-resolved";
+const RESOLVE_FILE = `install: i\nlint: l\ntest: t\nbuild: b\nresolve: ${RESOLVE}\nresolveTest: ${RESOLVE_TEST}\n`;
+async function resolveWorld(o: { marked?: string[]; unmarked?: string[]; resolves?: string[]; fails?: Record<string, string>; world?: WorldOptions; risk?: "medium" | "trivial" } = {}) {
+  const marked = new Set(o.marked ?? ["db/latest.txt"]);
+  const { w } = await requestWorld({ conflicts: true, conflictedFiles: [...marked, ...(o.unmarked ?? [])], baseFiles: { ".factory.yml": RESOLVE_FILE }, ...o.world }, o.risk);
+  const { run, readBytes } = w.ctx.repo;
+  w.ctx.repo.readBytes = (path, max) => (marked.has(path) ? Buffer.from("<<<<<<< 1a2b3c\nours\n=======\ntheirs\n>>>>>>> 4d5e6f\n") : readBytes(path, max));
+  w.ctx.repo.run = async (cmd) => {
+    const r = await run(cmd);
+    if (cmd === RESOLVE) for (const f of o.resolves ?? ["db/latest.txt"]) marked.delete(f);
+    return o.fails?.[cmd] ? { ok: false, output: o.fails[cmd] } : r;
+  };
+  return w;
+}
+// An earlier round answered the requests: the cursor is after them, and the saved ticket has the text of the one on the work item.
+const conflictsOnly = (w: ReturnType<typeof fakeWorld>) => {
+  w.host.sayOnChange("5", BOT, noteText({ kind: "cursor", text: "The factory waits.", at: T2 }), T2, true);
+  w.ci.runs.get("41")!.ticket!.description += "\n\nComment by dev:\n@factory and rename the prop";
+};
+// The whole round, from the poll that finds the conflicts to the change that waits for a person again. before: what a person or the run did while the change waited.
+async function resolveRound(o: Parameters<typeof resolveWorld>[0] = {}, before: (w: ReturnType<typeof fakeWorld>) => void = () => {}) {
+  const w = await resolveWorld(o);
+  conflictsOnly(w);
+  before(w);
+  w.ci.vars = { ...w.ci.vars, buildRun: undefined, change: undefined };
+  await pollRequests(w.ctx);
+  await drain(w, "build");
+  expect(w.states.at(-1)).toBe("needs_approval");
+  return w;
+}
+test("a conflict round that the target's resolve command resolves is pushed with no author, no review and no gate commands, and says so", async () => {
+  const w = await resolveRound();
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([0, 0]);
+  expect(w.ran).toEqual(["pnpm install --frozen-lockfile", RESOLVE, RESOLVE_TEST]);
+  expect(w.commitMessage).not.toBe(""); // pushed
+  expect(w.tracker.tickets.get("8")!.marks).toEqual(["triaged", "implemented", "risk_checked"]); // no mark for the review and the gate that did not run
+  const said = w.mrComments.find((c) => c.includes("The factory merged `develop` and resolved the conflicts. This repo's `resolve` command did it, with no agent, so there was no new review. `resolveTest` passed on the result."));
+  expect(said).toContain(`ran ${RESOLVE}`); // what the command printed
+});
+// The first run of a trivial ticket passed every check, so its next round may merge alone, and merge_all merges past the risk checks.
+test.each([
+  ["of a trivial ticket", "trivial", {}],
+  ["with merge_all on", "medium", { merge_all: true }],
+] as const)("a resolved round %s waits for a person, and the change says why", async (_, risk, switches) => {
+  const w = await resolveRound({ risk }, (w) => (w.ctx.dashboard = fakeDashboard({ switches: { ...defaultSwitches(), ...switches } })));
+  expect(w.claudeCalls).toBe(0);
+  expect(w.mrComments.at(-1)).toContain("🔵 **Factory rule:** the repo's resolve command resolved the conflicts, and no review read the result");
+});
+// The factory ends the round before it assigns the change, so the second try of the decision finds no open round.
+test("a resolved round of a trivial ticket waits for a person also when a network error runs the decision again", async () => {
+  let assigns = 0;
+  const w = await resolveRound({ risk: "trivial" }, (w) => {
+    const assign = w.host.assignChange;
+    w.host.assignChange = async (...a) => {
+      if (assigns++ === 0) throw new TypeError("fetch failed");
+      return assign(...a);
+    };
+  });
+  expect(assigns).toBe(2);
+  expect(w.ci.finishTriggered).toBe(false);
+});
+test("a round takes the resolve commands of the Settings page before those of the repo", async () => {
+  const repo = { ".factory.yml": RESOLVE_FILE.replaceAll("make", "old") };
+  const w = await resolveRound({ world: { baseFiles: repo, settings: { thresholds: { maxAgentRounds: 5 }, factoryFile: RESOLVE_FILE } } });
+  expect(w.claudeCalls).toBe(0);
+});
+test("the run page of a resolved round shows resolveTest as a check that passed, and not one that failed and sent the round to the author", async () => {
+  const checks = (w: ReturnType<typeof fakeWorld>) => eventsOfType(dash(w).events, "gate_check").map((e) => [e.data.command, e.data.exitCode]);
+  expect(checks(await resolveRound())).toEqual([[RESOLVE_TEST, 0]]);
+  // Here the gate ran its own commands on what the author left, and all of them passed.
+  expect(checks(await resolveRound({ fails: { [RESOLVE_TEST]: "1 failed" } }))).toEqual([["pnpm lint", 0], ["pnpm test:unit", 0], ["pnpm build", 0]]);
+});
+test("a resolved round on a repo with no CI counts resolveTest as the pipeline, not the gate that did not run", async () => {
+  const w = await resolveRound({ world: { mrPipeline: "absent" } });
+  expect(w.record.steps.filter((s) => s.step === "risk-check").at(-1)?.data).toMatchObject({ rules: expect.arrayContaining([{ rule: "pipeline", passed: true, detail: "No workflow runs on this commit, so the target's green resolveTest counts as the pipeline" }]) });
+});
+test("a resolved round whose resolveTest fails gives the author its output, and the reviewer reads the change again", async () => {
+  const w = await resolveRound({ fails: { [RESOLVE_TEST]: "2 failed: the messages migration" } });
+  expect(w.claudeRuns[0].prompt).toContain("2 failed: the messages migration");
+  expect(w.reviewsRun).toBe(1);
+});
+test("the author of a conflict round gets the files that resolve left, and not the ones it resolved", async () => {
+  const w = await resolveRound({ marked: ["db/latest.txt", "src/List.tsx"] });
+  expect(w.claudeRuns[0].prompt).toContain("- `src/List.tsx`");
+  expect(w.claudeRuns[0].prompt).not.toContain("- `db/latest.txt`");
+});
+// One side deleted the file, so git leaves no markers in it and no command can take them out.
+test("a conflicted file with no markers goes to the author, whatever resolve did", async () => {
+  const w = await resolveRound({ unmarked: ["src/Gone.tsx"] });
+  expect(w.claudeRuns[0].prompt).toContain("- `src/Gone.tsx`");
+});
+test("a resolve command that moves the conflict markers to another file does not get past the author and the review", async () => {
+  const w = await resolveRound({ world: { diffText: "diff --git a/db/0045_x.sql b/db/0045_x.sql\n+<<<<<<< 1a2b3c\n+ours\n" } });
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([1, 1]);
+});
+// Git can report a conflict and name no file, and a run started again by hand after a kill has lost the list.
+test("a conflict round whose merge names no file goes to the author, and resolve does not run", async () => {
+  const w = await resolveRound({ marked: [] });
+  expect(w.ran).not.toContain(RESOLVE);
+  expect(w.claudeRuns[0].prompt).toContain("No file has conflict markers, but the code host still saw conflicts.");
+  expect(w.reviewsRun).toBe(1);
+});
+test("a conflict round whose install fails does not run resolve on the merged files", async () => {
+  let installs = 0;
+  const w = await resolveRound({}, (w) => {
+    const run = w.ctx.repo.run;
+    w.ctx.repo.run = async (cmd) => (cmd.startsWith("pnpm install") && installs++ === 0 ? { ok: false, output: "the lockfile has conflict markers" } : run(cmd));
+  });
+  expect(w.ran).not.toContain(RESOLVE);
+  expect(w.claudeRuns[0].prompt).toContain("- `db/latest.txt`");
+});
+test("a conflict round of a ticket that a person edited goes to the author and the reviewer, who read the new text", async () => {
+  const w = await resolveRound({}, (w) => (w.tracker.tickets.get("8")!.body = "Show a skeleton while the list loads."));
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([1, 1]);
+});
+test("a conflict round of a run with no saved author session is resolved as any other", async () => {
+  const w = await resolveRound({}, (w) => {
+    const r = w.ci.runs.get("41")!;
+    r.steps = r.steps.map((s) => (s.data && typeof s.data === "object" && "sessionId" in s.data ? { ...s, data: { ...s.data, sessionId: undefined } } : s));
+  });
+  expect(w.claudeCalls).toBe(0);
+});
+// It took the markers out before it failed, so only its exit code says that the files are not right.
+test("a resolve command that fails gives the author its output, and the author may run it again with its checks", async () => {
+  const w = await resolveRound({ fails: { [RESOLVE]: "0044_a and 0044_b touch the same thing: lesson." } });
+  expect(w.claudeRuns[0].prompt).toContain("0044_a and 0044_b touch the same thing: lesson.");
+  expect(w.claudeRuns[0].prompt).toContain("- `db/latest.txt`");
+  expect(w.claudeRuns[0].commands).toEqual(expect.arrayContaining([RESOLVE, RESOLVE_TEST]));
+});
+test("a change cannot write its own resolve commands: the round runs those of the base branch", async () => {
+  const own = RESOLVE_FILE.replace(RESOLVE_TEST, "exit 0");
+  const w = await resolveRound({ world: { factoryFile: own }, fails: { [RESOLVE_TEST]: "1 failed" } });
+  expect(w.reviewsRun).toBe(1);
+});
+test("a conflict round goes to the author while the .factory.yml of the base branch is broken", async () => {
+  const w = await resolveRound({ world: { baseFiles: { ".factory.yml": "resolve: no other key" } } });
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([1, 1]);
+});
+test("a request round whose conflicts resolve resolved still does what the person asked, with no word of conflicts", async () => {
+  const w = await resolveWorld();
+  const dir = tmp();
+  await eventJob(w, dir);
+  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
+  expect(w.claudeRuns.at(-1)!.prompt).toContain(REQUESTS);
+  expect(w.claudeRuns.at(-1)!.prompt).not.toContain("conflict markers");
+});
+// The first try resolves the file and then fails: the second one starts with no conflicted file, and its checks decide again.
+test.each([
+  ["passes again needs no author", {}, [0, true]],
+  ["fails the second time gets the author, and a review", { [RESOLVE_TEST]: "1 failed" }, [1, false]],
+])("a round that a network error runs again and whose resolveTest %s", async (_, fails, [authors, resolved]) => {
+  const second: Record<string, string> = {};
+  const w = await resolveWorld({ fails: second });
+  conflictsOnly(w);
+  const dir = tmp();
+  await eventJob(w, dir);
+  let merges = 0;
+  w.ctx.repo.mergeBase = async () => (merges++ === 0 ? ["db/latest.txt"] : []); // the second merge starts from the merged tree
+  const mark = w.tracker.mark;
+  w.tracker.mark = async (...a) => {
+    w.tracker.mark = mark;
+    Object.assign(second, fails);
+    throw new TypeError("fetch failed");
+  };
+  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
+  expect(merges).toBe(2);
+  expect(w.claudeCalls).toBe(authors);
+  expect(w.record.requestRounds!.at(-1)!.resolved).toBe(resolved);
+});
+test("a round whose author worked before a network error runs the author again, and is never resolved with no review", async () => {
+  const fails: Record<string, string> = { [RESOLVE_TEST]: "1 failed" };
+  const w = await resolveWorld({ fails });
+  conflictsOnly(w);
+  const dir = tmp();
+  await eventJob(w, dir);
+  const run = w.harness.run;
+  w.harness.run = async (job) => {
+    await run(job);
+    w.harness.run = run;
+    delete fails[RESOLVE_TEST]; // the author fixed the code, so the tests pass now
+    throw new TypeError("fetch failed");
+  };
+  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
+  expect(w.claudeCalls).toBe(2);
+  expect(w.record.requestRounds!.at(-1)!.resolved).not.toBe(true);
+});
+
 // The GitLab webhook hears a request at once: the same answer the poller gives.
 const requestEvent = (actor = "dev", change?: string) => ({ kind: "request", ticket: "8", actor, ...(change ? { change } : {}) }) as const;
 const hearRequest = async (state: FactoryState, event: ReturnType<typeof requestEvent>, o: WorldOptions = {}) => {

@@ -1,8 +1,9 @@
 import { wrapRequest } from "../agents";
+import { emit } from "../emit";
 import { errText } from "../errors";
 import { parseFactoryFile } from "../config";
 import { withPort } from "../factory-file";
-import { runFacts } from "../record";
+import { runFacts, type RequestRound } from "../record";
 import { localPath, localSection } from "../local-instructions";
 import { writeShooter } from "../proof";
 import type { FactoryCommands } from "../types";
@@ -26,6 +27,37 @@ async function conflictsText(ctx: StepContext, base: string, files: string[]): P
   ].filter(Boolean).join("\n\n");
 }
 
+// A round with conflicts takes resolve and resolveTest from the base branch as it is now: a change opened before the target had them
+// gets them too, and a change cannot write its own. What they run is the merged code, with the change that an earlier round reviewed.
+async function resolveCommands(ctx: StepContext): Promise<Pick<FactoryCommands, "resolve" | "resolveTest">> {
+  const file = (await controls(ctx)).settings?.factoryFile ?? (await ctx.repo.readBase(".factory.yml"));
+  let c: FactoryCommands | undefined;
+  try {
+    c = file ? parseFactoryFile(file) : undefined;
+  } catch (e) {
+    console.log(`The commands of the base branch are not valid, so this round has no resolve command: ${errText(e)}`);
+  }
+  return { resolve: c?.resolve, resolveTest: c?.resolveTest };
+}
+
+// The files that hold git's conflict markers. A file too big to read here counts as one without them.
+const marked = (ctx: StepContext, files: string[]) => files.filter((f) => /^(<{7}|>{7}) /m.test(ctx.repo.readBytes(f, 5_000_000)?.toString("utf8") ?? ""));
+
+// Runs the target's resolve command on the merged files. left: the files that still need the author. A file is resolved when the merge left
+// markers in it and it has none now, so a conflict with no markers, such as a file one side deleted, is always left.
+async function runResolve(ctx: StepContext, round: RequestRound, files: string[], command: string) {
+  const had = (round.marked ??= marked(ctx, files)); // saved: when a network error runs this step again, the markers are gone
+  const r = await ctx.repo.run(command);
+  const left = files.filter((f) => !had.includes(f) || marked(ctx, [f]).length > 0);
+  // A command that failed resolved nothing. One that only renamed the file did not either: its markers are still in the diff.
+  const nothing = !r.ok || (!left.length && /^\+(<{7}|>{7}) /m.test((await ctx.repo.diff()).text));
+  return { ...r, left: nothing ? files : left };
+}
+
+// What a command the factory ran on the merged files said, for the author.
+const said = (command: string, r: { ok: boolean; output: string }) =>
+  `The factory ran \`${command}\` on the merged files${r.ok ? ". Keep what it changed" : ", and it failed. Fix what it says, then run it again"}. Its output:\n\n${r.output.slice(-3000)}`;
+
 export async function run(ctx: StepContext): Promise<StepOutcome> {
   if (!(await switchOn(ctx, "prepare_patch"))) return stopped("prepare-patch", { reason: "switch off prepare_patch" });
   const base = await ctx.codeHost.baseBranch();
@@ -36,12 +68,9 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const round = facts(ctx).roundStart ? facts(ctx).openRound : undefined;
   const requests = round && !round.conflicts ? round.requests.map((q) => wrapRequest(q.author, q.body)).join("\n\n") : undefined;
   // Every round merges the base branch into the restored clone before install: the author sees the current code, and install the merged lockfile.
-  let conflicts: string | undefined;
-  if (round) {
-    // Saved in the round: when a network error runs this step again, the second merge finds no conflicts but the markers are still there.
-    round.conflictedFiles = [...new Set([...(round.conflictedFiles ?? []), ...(await ctx.repo.mergeBase(base))])];
-    if (round.conflicts || round.conflictedFiles.length) conflicts = await conflictsText(ctx, base, round.conflictedFiles);
-  }
+  // Saved in the round: when a network error runs this step again, the second merge finds no conflicts but the markers are still there.
+  if (round) round.conflictedFiles = [...new Set([...(round.conflictedFiles ?? []), ...(await ctx.repo.mergeBase(base))])];
+  const conflicted = round && (round.conflicts || round.conflictedFiles?.length) ? round : undefined;
   // Read the commands before the agent runs, so the agent cannot change what the gate runs.
   // A resumed clone or a round's restored clone holds the agent's edits, so it uses the saved commands.
   // raw keeps {port} for the record; commands has this run's port.
@@ -49,6 +78,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   if (resumeSessionId || facts(ctx).roundStart) {
     raw = runFacts(ctx.record).commands;
     if (!raw) return block("The factory could not resume this run: the record has no saved .factory.yml commands.");
+    if (conflicted) raw = { ...raw, ...(await resolveCommands(ctx)) };
   } else {
     // The Settings page's commands; a target with none there still reads .factory.yml from the repo.
     const factoryFile = (await controls(ctx)).settings?.factoryFile ?? ctx.repo.readFile(".factory.yml");
@@ -56,10 +86,34 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
     raw = parseFactoryFile(factoryFile);
   }
   const commands = withPort(raw, runPort());
-  // Markers in a manifest or the lockfile make install fail. The author resolves them first; the gate installs again and blocks if they still fail.
-  if (conflicts) {
+  let conflicts: string | undefined;
+  if (conflicted) {
+    const notes: string[] = [];
+    const files = conflicted.conflictedFiles ?? [];
+    let left = files;
     const r = await ctx.repo.run(commands.install);
-    if (!r.ok) conflicts += `\n\nThe install command failed on the merged files, so the dependencies may be missing. Resolve the conflicts in the package manifests and the lockfile first, and keep the entries of both sides. You cannot run install; the gate runs it again.\n\n${r.output.slice(-1500)}`;
+    // Markers in a manifest or the lockfile make install fail. The author resolves them first; the gate installs again and blocks if they still fail.
+    if (!r.ok) notes.push(`The install command failed on the merged files, so the dependencies may be missing. Resolve the conflicts in the package manifests and the lockfile first, and keep the entries of both sides. You cannot run install; the gate runs it again.\n\n${r.output.slice(-1500)}`);
+    else if (files.length && commands.resolve && commands.resolveTest) {
+      const resolve = await runResolve(ctx, conflicted, files, commands.resolve);
+      left = resolve.left;
+      notes.push(said(commands.resolve, resolve));
+      // What a person asked for or wrote in the ticket needs an agent to read it, and what an author did before a network error needs a review.
+      const alone = !left.length && !requests && !conflicted.edited && conflicted.resolved === undefined;
+      const test = alone ? await ctx.repo.run(commands.resolveTest) : undefined;
+      if (test?.ok) {
+        await ctx.tracker.mark(ticketRef(ctx), "implemented");
+        // In place of the gate's checks. A failed one is not sent: nobody runs it again, so the run page would keep it red.
+        emit(ctx, "gate_check", { command: commands.resolveTest, exitCode: 0, outputTail: test.output });
+        // Last, when nothing can fail any more: a second try of this step may need the author.
+        Object.assign(conflicted, { resolved: true, answer: `\`\`\`\n${resolve.output.trim().slice(-1500)}\n\`\`\`` });
+        save(ctx, "prepare-patch", { sessionId: facts(ctx).session, commands: raw });
+        return NEXT;
+      }
+      if (test) notes.push(said(commands.resolveTest, test));
+    }
+    if (left.length || !requests) conflicts = [await conflictsText(ctx, base, left), ...notes].join("\n\n");
+    conflicted.resolved = false;
   } else {
     const stop = await install(ctx, commands);
     if (stop) return stop;

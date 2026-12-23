@@ -35,4 +35,4 @@ export interface Target {
   testEnv?: Record<string, string>; // variables for the gate's and the author's commands; {ticket} is the ticket, {port} the run's port (sandbox.ts)
   language?: string; // the agents write ticket comments, commit messages and pull requests in it, for example Spanish
 }
-export interface FactoryCommands { install: string; lint: string; test: string; build: string; smoke?: string; preview?: string; previewUrl?: string; login?: string; author?: string[] }
+export interface FactoryCommands { install: string; lint: string; test: string; build: string; smoke?: string; preview?: string; previewUrl?: string; login?: string; resolve?: string; resolveTest?: string; author?: string[] }

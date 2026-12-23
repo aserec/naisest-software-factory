@@ -15,10 +15,15 @@ const commandsSchema = z.object({
   previewUrl: z.string().refine((u) => URL.canParse(u.replaceAll("{port}", DEFAULT_PORT)), { message: "Invalid url" }).optional(),
   // Logs a seeded user in for run/shoot.sh: reads $FACTORY_USER and $FACTORY_URL, writes a Playwright storage state to $FACTORY_STORAGE.
   login: z.string().min(1).optional(),
+  // Runs on the merged files of a change that has conflicts, for the ones a program can resolve, such as the order of two database
+  // migrations. When it leaves none, resolveTest runs in place of the author, the review and the gate.
+  resolve: z.string().min(1).optional(),
+  resolveTest: z.string().min(1).optional(),
   // More commands the author may run, such as a script that writes a generated file the ticket asks to commit.
   author: z.array(z.string().min(1)).optional(),
 }).refine((c) => !c.preview === !c.previewUrl, { message: "preview and previewUrl go together" })
-  .refine((c) => !c.login || c.preview, { message: "login needs preview" });
+  .refine((c) => !c.login || c.preview, { message: "login needs preview" })
+  .refine((c) => !c.resolve === !c.resolveTest, { message: "resolve and resolveTest go together" });
 
 // The same shape as FactoryCommands in types.ts, which this file does not import.
 export function parseFactoryFile(text: string): z.infer<typeof commandsSchema> {
