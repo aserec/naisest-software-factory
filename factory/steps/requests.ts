@@ -156,7 +156,7 @@ async function startRound(ctx: StepContext, ref: TicketRef, buildRun: string, ch
   // A judge that fails refuses nothing and writes no cursor: the next poll tries again.
   // The ticket as it is now: a person may have edited it while the change waited, for example to record a decision the requests ask for.
   // The round's agents read this text, not the copy from the first run's triage. An edited text is checked like a request.
-  const fresh = buildTriageState(t.title, withRequests(t, await conv.itemRequests(ref)), t.tags);
+  const fresh = buildTriageState(t.title, withRequests(t, [...(await conv.itemRequests(ref)), ...(ctx.record.changeRequests ?? [])]), t.tags);
   const edited = !ctx.record.ticket || ctx.record.ticket.title !== fresh.title || ctx.record.ticket.description !== fresh.description;
   try {
     const checks = edited ? [...requests, { author: "the ticket's text", body: `${fresh.title}\n\n${fresh.description}` }] : requests;
@@ -176,7 +176,7 @@ async function startRound(ctx: StepContext, ref: TicketRef, buildRun: string, ch
   for (const m of ["implemented", "reviewed", "checked", "risk_checked"] as const) if (t.marks.includes(m)) await ctx.tracker.unmark(ref, m);
   const rounds = [...(ctx.record.requestRounds ?? []), { cursor: newest, requests, ...(conflicts && { conflicts: true as const, ...(edited && { edited: true as const }) }), costAtStart: ctx.record.costUsd, tokensAtStart: ctx.record.tokens ?? { input: 0, output: 0 } }];
   ctx.record = { ...ctx.record, ticket: { title: fresh.title, description: fresh.description }, rounds: { review: 0, gate: 0 }, requestRounds: rounds };
-  const next = await continueAt(ctx, ref, "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
+  const next = await continueAt(ctx, ref, "needs_approval", "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
   // The note last: it marks the requests and the conflicts as taken up. A start that fails before it leaves them unread for the next round.
   await conv.write(ref, conflicts
     ? { kind: "conflictRound", text: md("🔀", "Conflict round", `The change has conflicts with \`${base}\`. The factory merges \`${base}\` into it and resolves them in a new round.`) }

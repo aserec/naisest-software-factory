@@ -106,7 +106,7 @@ A person asks for more work on a factory merge request by writing a comment with
 
 A round is one more pass of work on the same run and the same merge request.
 
-1. The event step starts the round: it loads the run's record, takes the work item to `factory_running`, comments `The factory started another round for the requests of @<authors>.`, and clears the marks `implemented`, `reviewed`, `checked` and `risk_checked`. The review and gate counters start at zero. It reads the work item again, so the author and the reviewer of the round get the ticket as it is now, for example with a decision a person wrote into it after the first run. An edited ticket goes through the injection check below like a request. The run keeps its run ID, so the dashboard shows the round's steps under the same run.
+1. The event step starts the round: it loads the run's record, takes the work item to `factory_running`, comments `The factory started another round for the requests of @<authors>.`, and clears the marks `implemented`, `reviewed`, `checked` and `risk_checked`. The review and gate counters start at zero. It reads the work item again, so the author and the reviewer of the round get the ticket as it is now, for example with a decision a person wrote into it after the first run. The requests on the merge request that the run's triage read stay in that text. An edited ticket goes through the injection check below like a request. The run keeps its run ID, so the dashboard shows the round's steps under the same run.
 2. Prepare-patch merges the newest `develop` into the restored work tree before install, so the author works on the current code. If that merge has conflicts, the target's `resolve` command, when it has one, runs first. The author gets the conflict prompt and the files that are still conflicted with the requests.
 3. Prepare-patch resumes the author's saved session with the requests, each in its own `<request author="...">` wrapper. If the saved session cannot be loaded, the author starts again with a new session, the prepare prompt, the ticket and the requests. The author ends with one line per request. A usage limit pauses a round like any run (`factory_waiting`) and the retry continues it.
 4. Code review, the precommit gate and the risk check run again, and set the four marks again as each passes.
@@ -139,7 +139,7 @@ A round never turns into a new run, because a new run pushes over the merge requ
 
 A round that blocks or dies after its push has no saved copy, and the merge request already names it. The next request on it gets the comment `Round not started`, and the merge request stays as it is.
 
-A new run or a resume whose event step loses the network waits 10 minutes and tries again, up to 10 times. The work item keeps its state meanwhile and gets a comment.
+A new run or a resume whose event step loses the network waits 10 minutes and tries again, up to 10 times. The work item keeps its state meanwhile and gets a comment. If another run takes the work item during the wait, for example because a person resumed it on the dashboard, the run that waited starts nothing.
 
 ### How the factory hears a request
 
