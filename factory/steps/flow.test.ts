@@ -3501,8 +3501,8 @@ test.each([
   ["before its first step", waitingWorld, [], "finish:8:2:5:1"],
   ["after apply", waitingWorld, ["apply"], "finish:8:2:5:1"],
   ["after verify", waitingWorld, ["apply", "verify"], "finish:8:2:5:1"],
-  // That run blocked after its push, so its copy is kept (keep_pushed in local-factory.sh). A ticket with no copy has its own test below.
   ["and the ticket had blocked before a person merged its change", blockedFirstRun, ["apply"], "finish:8:2:5:1"],
+  ["and the ticket had blocked, and the end of another run deleted its saved run", async () => { const w = await blockedFirstRun(); w.ci.runs.clear(); return w; }, ["apply"], "finish:8::5:1"],
 ] as const)("a finish run that dies %s starts again at the next poll, and its ticket is done and closed", async (_n, world, steps, entry) => {
   const w = await world();
   w.host.mergeByPerson("5", new Date().toISOString());
