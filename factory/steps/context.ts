@@ -39,6 +39,7 @@ export interface StepContext {
   dir: string; // the target clone, cwd for agents
   repo: Repo;
   sleep(ms: number): Promise<void>;
+  keep?: () => void; // writes the record in the run folder now, and not when the step ends (runStep sets it)
   step?: string; // the step now running, set by withStep
   job?: string; // the CI job, set by runStep; a block saves it, since a step can run inside another
   stepEvent?: string; // the ID of its step_start event, the parent of what the step sends (withStep sets both)
@@ -365,6 +366,7 @@ export async function runStep(
   const output = ctx.ci.vars.job ? undefined : copyOutput(ctx);
   const log = () => (output ? { log: output() } : {});
   ctx.job = ctx.step = name;
+  ctx.keep = () => saveRecord(ctx.record, dir);
   ctx.stepEvent = undefined;
   takeSnapshot(ctx);
   // Do not leave the ticket stuck in a running state. A block needs a ticket; without one it throws and we go on.

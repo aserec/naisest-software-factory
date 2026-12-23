@@ -3,9 +3,10 @@ import { emit } from "../emit";
 import { errText } from "../errors";
 import { parseFactoryFile } from "../config";
 import { withPort } from "../factory-file";
-import { runFacts, type RequestRound } from "../record";
+import { runFacts } from "../record";
 import { localPath, localSection } from "../local-instructions";
 import { writeShooter } from "../proof";
+import { maskSecrets } from "../rules";
 import type { FactoryCommands } from "../types";
 import { NEXT, agent, agentCommands, controls, rootLine, switchOn, CONTINUE, facts, install, isMain, modelRow, prompt, runPort, runStep, save, ticketRef, ticketText, type StepContext, type StepOutcome } from "./context";
 import { block, stopReason, stopped, waiting } from "./run";
@@ -45,8 +46,8 @@ const marked = (ctx: StepContext, files: string[]) => files.filter((f) => /^(<{7
 
 // Runs the target's resolve command on the merged files. left: the files that still need the author. A file is resolved when the merge left
 // markers in it and it has none now, so a conflict with no markers, such as a file one side deleted, is always left.
-async function runResolve(ctx: StepContext, round: RequestRound, files: string[], command: string) {
-  const had = (round.marked ??= marked(ctx, files)); // saved: when a network error runs this step again, the markers are gone
+async function runResolve(ctx: StepContext, files: string[], command: string) {
+  const had = marked(ctx, files);
   const r = await ctx.repo.run(command);
   const left = files.filter((f) => !had.includes(f) || marked(ctx, [f]).length > 0);
   // A command that failed resolved nothing. One that only renamed the file did not either: its markers are still in the diff.
@@ -69,6 +70,8 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const requests = round && !round.conflicts ? round.requests.map((q) => wrapRequest(q.author, q.body)).join("\n\n") : undefined;
   // Every round merges the base branch into the restored clone before install: the author sees the current code, and install the merged lockfile.
   // Saved in the round: when a network error runs this step again, the second merge finds no conflicts but the markers are still there.
+  // Only the first try may end with no author. The clone of a later one, run by a network error or by hand, may hold work that nobody reviewed.
+  const first = !round?.conflictedFiles;
   if (round) round.conflictedFiles = [...new Set([...(round.conflictedFiles ?? []), ...(await ctx.repo.mergeBase(base))])];
   const conflicted = round && (round.conflicts || round.conflictedFiles?.length) ? round : undefined;
   // Read the commands before the agent runs, so the agent cannot change what the gate runs.
@@ -95,28 +98,34 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
     // Markers in a manifest or the lockfile make install fail. The author resolves them first; the gate installs again and blocks if they still fail.
     if (!r.ok) notes.push(`The install command failed on the merged files, so the dependencies may be missing. Resolve the conflicts in the package manifests and the lockfile first, and keep the entries of both sides. You cannot run install; the gate runs it again.\n\n${r.output.slice(-1500)}`);
     else if (files.length && commands.resolve && commands.resolveTest) {
-      const resolve = await runResolve(ctx, conflicted, files, commands.resolve);
+      const resolve = await runResolve(ctx, files, commands.resolve);
       left = resolve.left;
       notes.push(said(commands.resolve, resolve));
-      // What a person asked for or wrote in the ticket needs an agent to read it, and what an author did before a network error needs a review.
-      const alone = !left.length && !requests && !conflicted.edited && conflicted.resolved === undefined;
+      // What a person asked for or wrote in the ticket needs an agent to read it.
+      const alone = first && !left.length && !requests && !conflicted.edited;
       const test = alone ? await ctx.repo.run(commands.resolveTest) : undefined;
       if (test?.ok) {
         await ctx.tracker.mark(ticketRef(ctx), "implemented");
         // In place of the gate's checks. A failed one is not sent: nobody runs it again, so the run page would keep it red.
         emit(ctx, "gate_check", { command: commands.resolveTest, exitCode: 0, outputTail: test.output });
-        // Last, when nothing can fail any more: a second try of this step may need the author.
-        Object.assign(conflicted, { resolved: true, answer: `\`\`\`\n${resolve.output.trim().slice(-1500)}\n\`\`\`` });
+        // Last, when nothing can fail any more: a second try of this step needs the author.
+        Object.assign(conflicted, { resolved: true, answer: `\`\`\`\n${maskSecrets(resolve.output).trim().slice(-1500)}\n\`\`\`` });
         save(ctx, "prepare-patch", { sessionId: facts(ctx).session, commands: raw });
         return NEXT;
       }
       if (test) notes.push(said(commands.resolveTest, test));
     }
     if (left.length || !requests) conflicts = [await conflictsText(ctx, base, left), ...notes].join("\n\n");
-    conflicted.resolved = false;
   } else {
     const stop = await install(ctx, commands);
     if (stop) return stop;
+  }
+  // What the author does needs a review, also when a person runs this step again on a round that resolve resolved.
+  // Written before the author starts: if this process dies, the next one knows that it is not the first try.
+  const open = facts(ctx).openRound;
+  if (open) {
+    delete open.resolved;
+    ctx.keep?.();
   }
   writeShooter(ctx.dir, commands);
   // em-nucleo 159 ran out at 250 turns at xhigh effort, and max effort makes more tool calls.

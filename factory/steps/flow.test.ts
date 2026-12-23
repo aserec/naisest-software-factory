@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2654,9 +2654,14 @@ const RESOLVE = "make resolve";
 const RESOLVE_TEST = "make test-resolved";
 const RESOLVE_FILE = `install: i\nlint: l\ntest: t\nbuild: b\nresolve: ${RESOLVE}\nresolveTest: ${RESOLVE_TEST}\n`;
 async function resolveWorld(o: { marked?: string[]; unmarked?: string[]; resolves?: string[]; fails?: Record<string, string>; world?: WorldOptions; risk?: "medium" | "trivial" } = {}) {
-  const marked = new Set(o.marked ?? ["db/latest.txt"]);
-  const { w } = await requestWorld({ conflicts: true, conflictedFiles: [...marked, ...(o.unmarked ?? [])], baseFiles: { ".factory.yml": RESOLVE_FILE }, ...o.world }, o.risk);
-  const { run, readBytes } = w.ctx.repo;
+  const conflicted = o.marked ?? ["db/latest.txt"];
+  const { w } = await requestWorld({ conflicts: true, conflictedFiles: [...conflicted, ...(o.unmarked ?? [])], baseFiles: { ".factory.yml": RESOLVE_FILE }, ...o.world }, o.risk);
+  const { run, readBytes, mergeBase } = w.ctx.repo;
+  const marked = new Set<string>();
+  w.ctx.repo.mergeBase = async (base) => {
+    for (const f of conflicted) marked.add(f);
+    return mergeBase(base);
+  };
   w.ctx.repo.readBytes = (path, max) => (marked.has(path) ? Buffer.from("<<<<<<< 1a2b3c\nours\n=======\ntheirs\n>>>>>>> 4d5e6f\n") : readBytes(path, max));
   w.ctx.repo.run = async (cmd) => {
     const r = await run(cmd);
@@ -2797,45 +2802,80 @@ test("a request round whose conflicts resolve resolved still does what the perso
   expect(w.claudeRuns.at(-1)!.prompt).toContain(REQUESTS);
   expect(w.claudeRuns.at(-1)!.prompt).not.toContain("conflict markers");
 });
-// The first try resolves the file and then fails: the second one starts with no conflicted file, and its checks decide again.
-test.each([
-  ["passes again needs no author", {}, [0, true]],
-  ["fails the second time gets the author, and a review", { [RESOLVE_TEST]: "1 failed" }, [1, false]],
-])("a round that a network error runs again and whose resolveTest %s", async (_, fails, [authors, resolved]) => {
-  const second: Record<string, string> = {};
-  const w = await resolveWorld({ fails: second });
+// Steps of a conflict round, one after the other in the same run folder, as a person runs them by hand or a network error repeats them.
+async function resolveSteps(o: Parameters<typeof resolveWorld>[0] = {}) {
+  const w = await resolveWorld(o);
   conflictsOnly(w);
   const dir = tmp();
   await eventJob(w, dir);
-  let merges = 0;
-  w.ctx.repo.mergeBase = async () => (merges++ === 0 ? ["db/latest.txt"] : []); // the second merge starts from the merged tree
+  const prepare = (at = dir) => runStep("prepare-patch", preparePatchStep.run, { dir: at, make: () => w.ctx });
+  const review = (at = dir) => runStep("code-review", codeReviewStep.run, { dir: at, make: () => w.ctx });
+  return { w, dir, prepare, review };
+}
+const offline = () => {
+  throw new TypeError("fetch failed");
+};
+// While the step waits for the network the base branch can move again, and delete a file that resolve had resolved: git leaves no markers then.
+test("a round that a network error runs again after resolve gets an author and a review", async () => {
+  const { w, prepare, review } = await resolveSteps();
   const mark = w.tracker.mark;
-  w.tracker.mark = async (...a) => {
+  w.tracker.mark = async () => {
     w.tracker.mark = mark;
-    Object.assign(second, fails);
-    throw new TypeError("fetch failed");
+    w.ctx.repo.mergeBase = async () => ["db/latest.txt"];
+    offline();
   };
-  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
-  expect(merges).toBe(2);
-  expect(w.claudeCalls).toBe(authors);
-  expect(w.record.requestRounds!.at(-1)!.resolved).toBe(resolved);
+  await prepare();
+  await review();
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([1, 1]);
 });
-test("a round whose author worked before a network error runs the author again, and is never resolved with no review", async () => {
+test("a round whose author worked before a network error runs the author again, and gets a review", async () => {
   const fails: Record<string, string> = { [RESOLVE_TEST]: "1 failed" };
-  const w = await resolveWorld({ fails });
-  conflictsOnly(w);
-  const dir = tmp();
-  await eventJob(w, dir);
+  const { w, prepare, review } = await resolveSteps({ fails });
   const run = w.harness.run;
   w.harness.run = async (job) => {
     await run(job);
     w.harness.run = run;
     delete fails[RESOLVE_TEST]; // the author fixed the code, so the tests pass now
-    throw new TypeError("fetch failed");
+    return offline();
   };
-  await runStep("prepare-patch", preparePatchStep.run, { dir, make: () => w.ctx });
-  expect(w.claudeCalls).toBe(2);
-  expect(w.record.requestRounds!.at(-1)!.resolved).not.toBe(true);
+  await prepare();
+  await review();
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([2, 1]);
+});
+test("a round whose process died while its author worked, run again by hand, gets the author again and a review", async () => {
+  const fails: Record<string, string> = { [RESOLVE_TEST]: "1 failed" };
+  const { w, dir, prepare, review } = await resolveSteps({ fails });
+  const left = tmp(); // the run folder as the dead process left it
+  const run = w.harness.run;
+  w.harness.run = async (job) => {
+    cpSync(dir, left, { recursive: true });
+    w.harness.run = run;
+    return run(job);
+  };
+  await prepare();
+  delete fails[RESOLVE_TEST];
+  await prepare(left);
+  await review(left);
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([2, 1]);
+});
+test("a round that resolve resolved and that a person runs again by hand from prepare-patch gets a review of what the author does", async () => {
+  const { w, prepare, review } = await resolveSteps();
+  await prepare();
+  expect(w.claudeCalls).toBe(0);
+  await prepare();
+  await review();
+  expect([w.claudeCalls, w.reviewsRun]).toEqual([1, 1]);
+});
+// The code host refuses a comment that holds a secret, after the change is pushed.
+test("the comment of a resolved round hides a secret that the resolve command printed", async () => {
+  const token = `ghp_${"a1B2".repeat(9)}`;
+  expect(findSecrets(token)).toEqual([token]);
+  const w = await resolveRound({}, (w) => {
+    const run = w.ctx.repo.run;
+    w.ctx.repo.run = async (cmd) => (cmd === RESOLVE ? { ...(await run(cmd)), output: `put 0045_mine last, with ${token}` } : run(cmd));
+  });
+  const said = w.mrComments.find((c) => c.includes("put 0045_mine last"))!;
+  expect(findSecrets(said)).toEqual([]);
 });
 
 // The GitLab webhook hears a request at once: the same answer the poller gives.
