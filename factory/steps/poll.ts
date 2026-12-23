@@ -114,7 +114,7 @@ async function tick(ctx: StepContext, idle = false, alive: TicketRef[] = []) {
     const answered = await pollRequests(ctx, handled);
     console.log(`Started request rounds or set ready for tickets: ${answered.join(", ") || "none"}`);
     try {
-      console.log(`Replied to requests on changes of tickets: ${(await replyOnChanges(ctx, answered)).join(", ") || "none"}`);
+      console.log(`Replied to requests on changes of tickets: ${(await replyOnChanges(ctx, [...handled, ...answered])).join(", ") || "none"}`);
     } catch (e) {
       console.log(`Replies on changes failed: ${errText(e)}`);
     }

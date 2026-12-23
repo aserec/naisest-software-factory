@@ -3,7 +3,7 @@ import { errText } from "../errors";
 import { conversation, later, md, refusal, stateReply } from "../conversation";
 import { emit } from "../emit";
 import type { Change, ChangeRef, FactoryState, Ticket, TicketRef } from "../seams";
-import { ENDED, facts, save, type StepContext, type StepOutcome } from "./context";
+import { ENDED, facts, passes, save, type StepContext, type StepOutcome } from "./context";
 import { buildRunOf } from "./change-text";
 import { ACTIVE_STATES, block, continueAt } from "./run";
 import { requestText } from "./triage";
@@ -17,7 +17,7 @@ export async function conflictsDue(ctx: StepContext, ref: TicketRef): Promise<Ch
   const change = await ctx.codeHost.change(found.ref);
   if (!change.conflicts) return undefined;
   const last = await conversation(ctx).newest(ref, "conflictRound");
-  if (last && (await ctx.codeHost.baseCommits(last.at)).length === 0) return undefined;
+  if (last?.kind === "conflictRound" && (await ctx.codeHost.baseCommits(last.at)).length === 0) return undefined;
   return change;
 }
 
@@ -86,10 +86,32 @@ export async function pollRequests(ctx: StepContext, skip: TicketRef[] = []): Pr
   return started;
 }
 
+// A round or a finish run died on a change that waited for a person. The change waits again as it was, and the next poll starts a round for
+// what that run left undone. The note first: with the state first, a failed note would leave the requests read.
+export async function waitAgain(ctx: StepContext, ref: TicketRef, cursor: string): Promise<void> {
+  await conversation(ctx).write(ref, { kind: "roundLost", cursor });
+  await ctx.tracker.setState(ref, "needs_approval");
+}
+
 // Starting a round means a `@factory` request on a change that waits for a person; the event step runs this for the poller's build.
 // ponytail: the poller starts the same round build every minute until this step sets factory_running or writes a cursor line, and
 // the event job runs one at a time per target: the second build finds no needs_approval and stops quietly. Add a start marker if that is too noisy.
+// A round that loses the network here ends with no block and no wait: its ticket still waits for a person, so the next poll starts the same round again.
 export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: string, changeRef: ChangeRef): Promise<StepOutcome> {
+  const loaded = ctx.record;
+  try {
+    return await startRound(ctx, ref, buildRun, changeRef);
+  } catch (e) {
+    if (!passes(e)) throw e;
+    console.log(`The round of ticket ${ref} lost the network, and the next poll starts it again: ${errText(e)}`);
+    // Once the record has the round, the ticket may say running. With the network still down this fails too: then restartDeadRuns finds the ticket.
+    if (ctx.record !== loaded) await conversation(ctx).deadRun(ref).then((d) => waitAgain(ctx, ref, d.cursor)).catch((err) => console.log(`Ticket ${ref} could not go back to waiting: ${errText(err)}`));
+    save(ctx, "event", { start: false, reason: "network", ticket: ref, error: errText(e, 500) });
+    return ENDED;
+  }
+}
+
+async function startRound(ctx: StepContext, ref: TicketRef, buildRun: string, changeRef: ChangeRef): Promise<StepOutcome> {
   const noStart = (reason: string, error?: string) => (save(ctx, "event", { start: false, reason, ticket: ref, ...(error ? { error } : {}) }), ENDED);
   const t = await ctx.tracker.ticket(ref);
   if (t.state !== "needs_approval") return noStart("not-waiting");
@@ -119,7 +141,7 @@ export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: s
     await conv.write(ref, conflicts ? { kind: "conflictRound", text } : { kind: "cursor", text, at: newest });
     return noStart(saved ? "change-mismatch" : "no-saved-run");
   }
-  // From here the ticket either starts running or gets a cursor line, so the poller does not start the same round again.
+  // From here the ticket gets a refusal with a cursor line or starts running, so the poller does not start the same round again.
   // A judge that fails refuses nothing and writes no cursor: the next poll tries again.
   // The ticket as it is now: a person may have edited it while the change waited, for example to record a decision the requests ask for.
   // The round's agents read this text, not the copy from the first run's triage. An edited text is checked like a request.
@@ -139,21 +161,24 @@ export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: s
     return noStart("judge-error", errText(e, 500));
   }
   await ctx.ci.restoreRun(buildRun);
-  if (conflicts) {
-    const base = await ctx.codeHost.baseBranch();
-    await conv.write(ref, { kind: "conflictRound", text: md("🔀", "Conflict round", `The change has conflicts with \`${base}\`. The factory merges \`${base}\` into it and resolves them in a new round.`) });
-  } else await conv.write(ref, { kind: "cursor", text: md("🔁", "New round", `The factory started another round for the requests of ${authors}.`), at: newest });
+  const base = conflicts ? await ctx.codeHost.baseBranch() : "";
   for (const m of ["implemented", "reviewed", "checked", "risk_checked"] as const) if (t.marks.includes(m)) await ctx.tracker.unmark(ref, m);
   const rounds = [...(ctx.record.requestRounds ?? []), { cursor: newest, requests, ...(conflicts && { conflicts: true as const, ...(edited && { edited: true as const }) }), costAtStart: ctx.record.costUsd, tokensAtStart: ctx.record.tokens ?? { input: 0, output: 0 } }];
   ctx.record = { ...ctx.record, ticket: { title: fresh.title, description: fresh.description }, rounds: { review: 0, gate: 0 }, requestRounds: rounds };
-  return continueAt(ctx, ref, "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
+  const next = await continueAt(ctx, ref, "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
+  // The note last: it marks the requests and the conflicts as taken up. A start that fails before it leaves them unread for the next round.
+  await conv.write(ref, conflicts
+    ? { kind: "conflictRound", text: md("🔀", "Conflict round", `The change has conflicts with \`${base}\`. The factory merges \`${base}\` into it and resolves them in a new round.`) }
+    : { kind: "cursor", text: md("🔁", "New round", `The factory started another round for the requests of ${authors}.`), at: newest });
+  return next;
 }
 
 export const REPLY_WINDOW_MS = 10 * 60_000;
 
 // One reply on the change of a work item in a state that has no other path (pollRequests answers the states it lists, the inbox running).
 // ponytail: one listing call and at most 100 changes a minute; a request older than 10 minutes when the poller was down gets no reply. Widen REPLY_WINDOW_MS or page further if that bites.
-// `skip`: tickets pollRequests answered in this poll. A ticket it set ready must not also get the ready reply.
+// `skip`: tickets this poll started or answered, and the runs at work. A ticket it set ready must not also get the ready reply:
+// the reply's cursor line would hide the request from the run that starts.
 export async function replyOnChanges(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
   const since = new Date(Date.now() - REPLY_WINDOW_MS).toISOString();
   const conv = conversation(ctx);

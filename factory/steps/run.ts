@@ -51,10 +51,14 @@ export function decideStart(e: FactoryEvent, ctx: { actorTrusted: boolean; state
 // none and never keeps a new ticket out; it resumes once a slot is free. needs_approval holds none: the factory's work is
 // done, and a person's change request sets it ready again.
 // also: tickets the caller started or resumed already, whose state does not say running yet. Each ticket counts once.
-export async function activeRuns(ctx: StepContext, also: TicketRef[] = []): Promise<number> {
+// not: a ticket to leave out, for the runs next to its own.
+export async function activeRuns(ctx: StepContext, also: TicketRef[] = [], not?: TicketRef): Promise<number> {
   const lists = await Promise.all((["running", "stopped"] as const).map((s) => ctx.tracker.list(s)));
-  return new Set([...lists.flat().map((t) => t.ref), ...also]).size;
+  return new Set([...lists.flat().map((t) => t.ref), ...also].filter((r) => r !== not)).size;
 }
+// The state the event step goes by. Its last call sets running. When that call works and only its answer is lost, the next try
+// (withNetworkRetry) finds its own running, and the state of the try before counts.
+export const foundState = (ctx: StepContext, t: Ticket) => (ctx.found = t.state === "running" && ctx.found ? ctx.found : t.state);
 // How long a dashboard restart owns the ready the factory set for it (readyActor).
 export const RESTART_MS = 15 * 60_000;
 
@@ -270,12 +274,12 @@ export async function continueAt(ctx: StepContext, ref: TicketRef, resumeAt: str
 // already, through the provenance-checked loader. Never start over silently.
 export async function resume(ctx: StepContext, ref: TicketRef, buildRun: string): Promise<StepOutcome> {
   const noStart = (reason: string) => (save(ctx, "event", { start: false, reason, ticket: ref }), ENDED);
-  const state = (await ctx.tracker.ticket(ref)).state;
+  const state = foundState(ctx, await ctx.tracker.ticket(ref));
   if (state !== "waiting" && state !== "stopped") return noStart("not-waiting");
   const point = continuePoint(ctx, ref, buildRun);
   if ("why" in point) return block(`The factory could not resume this run: ${point.why}. Add factory_ready to start again.`);
-  // A stopped ticket holds a slot already; a waiting one does not.
-  if ((await activeRuns(ctx)) - (state === "stopped" ? 1 : 0) >= maxRuns(ctx)) return noStart("repo-full");
+  // A stopped ticket holds a slot already, so it does not count against itself.
+  if ((await activeRuns(ctx, [], ref)) >= maxRuns(ctx)) return noStart("repo-full");
   await ctx.ci.restoreRun(buildRun);
   return continueAt(ctx, ref, point.at, { fromPipeline: buildRun, sessionId: point.sessionId });
 }
