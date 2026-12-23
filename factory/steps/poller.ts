@@ -57,24 +57,28 @@ export async function dropClosedRuns(ctx: StepContext, alive: TicketRef[], runsD
   }
 }
 
-// The poller: a person merged a waiting change by hand. The webhook (event.ts changeEvent) starts the finish run at once;
-// without one (ci: local) this does, with apply skipped. Only a merge older than MERGE_GRACE_MS, so a webhook's event job goes first.
+// The poller: a person merged by hand the change of a ticket that waits for a person or is blocked. The webhook (event.ts changeEvent) starts
+// the finish run of a waiting one at once; without one (ci: local), and for a blocked one, this does, with apply skipped. Only a merge older
+// than MERGE_GRACE_MS, so a webhook's event job goes first.
 // ponytail: a webhook event job queued past the grace can still race this; both set running first, so it needs the same minute.
 export const MERGE_GRACE_MS = 2 * 60_000;
 export async function finishMerged(ctx: StepContext): Promise<TicketRef[]> {
   const started: TicketRef[] = [];
-  for (const { ref } of await ctx.tracker.list("needs_approval")) {
+  for (const { ref, state } of [...(await ctx.tracker.list("needs_approval")), ...(await ctx.tracker.list("blocked"))]) {
+    if (state !== "needs_approval" && state !== "blocked") continue; // blocked, and a person set it ready again: a new run starts
     try {
       const found = await ctx.codeHost.changeOfTicket(ref);
       if (!found?.merged) continue;
       const change = await ctx.codeHost.change(found.ref);
       if (change.mergedAt && Date.now() - Date.parse(change.mergedAt) < MERGE_GRACE_MS) continue;
-      const buildRun = buildRunOf(change.body);
+      if (state === "blocked" && !(await mergedSinceBlock(ctx, ref, change.mergedAt))) continue;
+      // A block deletes the ticket's saved runs (dropBlockedRuns), so the finish run of a blocked ticket goes without a build run (apply.ts).
+      const buildRun = state === "blocked" ? undefined : buildRunOf(change.body);
       await ctx.tracker.setState(ref, "running"); // as the event step does: the next poll must not start it again
       try {
         await ctx.ci.start({ kind: "finish", ticket: ref, change: found.ref, ...(buildRun ? { buildRun } : {}), skipApply: true });
       } catch (e) {
-        await ctx.tracker.setState(ref, "needs_approval"); // the next poll tries again
+        await ctx.tracker.setState(ref, state); // the next poll tries again
         throw e;
       }
       started.push(ref);
@@ -83,6 +87,12 @@ export async function finishMerged(ctx: StepContext): Promise<TicketRef[]> {
     }
   }
   return started;
+}
+// Did a person merge the change after the ticket blocked? A block after the merge is the finish run's own, which would start again every
+// minute, or a newer run's that blocked before its push, when the newest change is still an older run's.
+async function mergedSinceBlock(ctx: StepContext, ref: TicketRef, mergedAt?: string): Promise<boolean> {
+  const blocked = await conversation(ctx).newest(ref, "blocked");
+  return !!blocked && !!mergedAt && Date.parse(mergedAt) > Date.parse(blocked.at);
 }
 
 // The poller: a run a dashboard switch stopped goes on once that switch is on again, in the same kind of pipeline it stopped in.

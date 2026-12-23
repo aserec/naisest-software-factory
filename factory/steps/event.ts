@@ -15,7 +15,7 @@ async function changeEvent(ctx: StepContext, e: Extract<FactoryEvent, { kind: "m
   // The factory's own merge in apply sends a merge event too.
   if (await ctx.tracker.isFactory(e.actor)) return noStart("bot");
   if (!(await ctx.tracker.trusted(e.actor))) return noStart("not-member");
-  // Only a change that waits for a person. This also ignores merges while the build is still running.
+  // Only a change that waits for a person. This also ignores merges while the build is still running. The poller takes a blocked ticket's (finishMerged).
   if ((await ctx.tracker.ticket(e.ticket)).state !== "needs_approval") return noStart("not-waiting");
   const buildRun = buildRunOf((await ctx.codeHost.change(e.change)).body);
   ctx.record = { ...ctx.record, workItem: `${ctx.target.projectPath}#${e.ticket}` };

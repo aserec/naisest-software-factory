@@ -1,12 +1,14 @@
 import { md } from "../conversation";
-import { formatResult } from "../record";
+import { formatResult, need } from "../record";
 import { NEXT, facts, isMain, notify, runStep, save, ticketRef, type StepContext, type StepOutcome } from "./context";
 import { endRun } from "./run";
 
 export async function run(ctx: StepContext): Promise<StepOutcome> {
   const ref = ticketRef(ctx);
-  const changeUrl = facts(ctx).changeUrl ?? `change ${ctx.ci.vars.change}`;
-  const text = formatResult(ctx.record, changeUrl, ctx.ci.vars.runUrl, new Date());
+  const f = facts(ctx);
+  const changeUrl = f.changeUrl ?? (await ctx.codeHost.change(need(ctx.ci.vars.change, "change"))).url;
+  // No event step: apply went on without the record of a run, whose cost and rounds would all show as zero.
+  const text = f.eventAt ? formatResult(ctx.record, changeUrl, ctx.ci.vars.runUrl, new Date()) : `Merge request: ${changeUrl}\nMerged by: a person\nRun details: none, the factory has no saved record of the run`;
   save(ctx, "result-saved", {});
   // Each "Label: value" line becomes a list item. A JSON value goes in a closed block below the list.
   // The author's summary is free text, so a value that starts with "{" may not be JSON: it stays a list item.
