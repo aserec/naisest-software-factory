@@ -12,7 +12,7 @@ import { checkVars, secretFile } from "../ci-vars";
 // start() leaves a request in the queue dir; the worker validates it and runs it.
 // The worker alone writes the runs dir. It puts there a build run's run/ and an `ok` file once its decision
 // step ended well, and mounts the runs a step may read read-only. So only the worker vouches for a run.
-// On a Mac local-run.sh does the same, and local-factory.sh also marks a run that died after its push ok: its change names it.
+// On a Mac local-run.sh does the same, and local-factory.sh also marks a run that died or blocked after its push ok: its change names it.
 export const QUEUE_DIR = `${STATE_DIR}/queue`;
 export const RUNS_DIR = `${STATE_DIR}/runs`;
 export interface QueuedRun { kind: RunKind; target: string; ticket?: TicketRef; change?: ChangeRef; buildRun?: string; skipApply?: boolean }
@@ -58,7 +58,7 @@ export function makeLocalCi(env: NodeJS.ProcessEnv, secretDir: string, dirs = { 
     },
     // A resumed run: puts back run/ (clone, git dir, Claude session). The stop file goes: that run stopped at the limit, this one goes on.
     // No .venv, of any folder of the target: its scripts name the slot it was made in, and install makes it again. local-run.sh saves none,
-    // but the runs it saved before did keep those that are not in the target's top folder. A run local-factory.sh kept after it died has
+    // but the runs it saved before did keep those that are not in the target's top folder. A run local-factory.sh kept after its push has
     // everything, also what local-run.sh leaves out of a copy: node_modules and .next.
     async restoreRun(run) {
       const from = builtRun(run);

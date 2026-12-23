@@ -64,7 +64,7 @@ alive() { local d; for d in "$slotdir/$1"-*/; do d=${d%/}; busy "$d" && cat "$d/
 # The port {port} in the .factory.yml commands stands for in slot dir $2 of target $1: 3910, 10 more for each target
 # before it in $targets, plus the slot number less 1. So no two slots share a dev server port.
 slot_port() { local i=0 t; for t in $targets; do [ "$t" = "$1" ] && break; i=$((i + 1)); done; echo $((3910 + i * 10 + ${2##*-} - 1)); }
-# A run that died after its push, before local-run.sh saved it: its change names it, and only its slot has what it did. This moves
+# A run that died or blocked after its push, before local-run.sh saved it: its change names it, and only its slot has what it did. This moves
 # its run/ to the saved runs, marked ok, so a round can go on from it. node_modules and the like stay in it; restoreRun leaves them out.
 keep_pushed() {
   local d id
