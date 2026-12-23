@@ -7,7 +7,7 @@ import type { Finding } from "../agents";
 import { PROOF_DIR, PROOF_FILE } from "../proof";
 import { loadRouter, loadSeams, loadTarget } from "../config";
 import { FAKE_FACTORY, fakeChat, fakeCi, fakeCodeHost, fakeDashboard, fakeHarness, fakeJudge, fakeTracker } from "../fakes";
-import { addStep, loadRecord, newRecord, type RunRecord, type StepData, type StepName } from "../record";
+import { addStep, loadRecord, newRecord, runFacts, type RunRecord, type StepData, type StepName } from "../record";
 import type { Checks, FactoryEvent, FactoryState, Harness, HarnessResult, JevAnswer, PersonRef, Repo, RunKind } from "../seams";
 import { HARNESS_NAMES, type HarnessName } from "../harnesses";
 import type { Risk } from "../types";
@@ -256,6 +256,7 @@ async function runSteps(w: World, names: readonly string[]) {
 // A build pipeline whose decision job ended well (no job failed; a stopped or waiting run counts, its jobs skip) leaves
 // its record with the CI, under its run ID, for the pipeline that continues it. A pipeline that threw leaves none,
 // and a finish pipeline never does: the real CIs refuse both (gitlab: no successful decision job; local-ci: no `ok` file).
+// One that threw after its push does (drain): runOne in worker.ts and keep_pushed in local-factory.sh mark that run ok.
 const keep = (w: World, record: RunRecord) => void (w.ci.vars.run && w.ci.save(w.ci.vars.run, record));
 export async function runBuildPipeline(w: World) {
   await runSteps(w, BUILD_STEPS);
@@ -282,7 +283,12 @@ export async function drain(w: World, only?: RunKind) {
     w.ci.vars = { skipApply: !!q.skipApply, runUrl: `https://ci.example/runs/${q.run}`, run: q.run, ticket: q.ticket, change: q.change, buildRun: q.buildRun };
     w.ctx.dashboardStop = undefined; // a new process has not seen the dashboard's stop
     const dir = mkdtempSync(join(tmpdir(), "pipeline-"));
-    for (const name of q.kind === "build" ? BUILD_STEPS : FINISH_STEPS) await runStep(name, MODULES[name].run, { dir, make: () => w.ctx });
+    try {
+      for (const name of q.kind === "build" ? BUILD_STEPS : FINISH_STEPS) await runStep(name, MODULES[name].run, { dir, make: () => w.ctx });
+    } catch (e) {
+      if (q.kind === "build" && runFacts(loadRecord(dir)).pushed) keep(w, loadRecord(dir));
+      throw e;
+    }
     if (q.kind === "build") keep(w, loadRecord(dir));
   }
   return w;

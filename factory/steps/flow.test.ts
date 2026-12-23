@@ -25,7 +25,7 @@ import { GITLAB_URL } from "../gitlab";
 import { makeGitLabCi } from "../adapters/gitlab-ci";
 import { makeGitLabTracker } from "../adapters/gitlab-tracker";
 import { NotFactoryRunError, type FactoryState, type Mark } from "../seams";
-import { addStep, newRecord, runFacts, saveRecord } from "../record";
+import { addStep, loadRecord, newRecord, runFacts, saveRecord } from "../record";
 import type { RunRecord } from "../record";
 import { fakeDashboard } from "../fakes";
 import { defaultSwitches, eventsOfType, runEvent, type ControlRequest, type SwitchName, type TargetSettings } from "../run-events";
@@ -3167,6 +3167,7 @@ async function dieAfter(w: ReturnType<typeof fakeWorld>, last: keyof typeof STEP
   }
   minute();
   expect(w.states).toEqual(["running"]);
+  return dir;
 }
 // Ticket 8 after its first run: change 5 of run 2 waits for a person.
 async function waitingWorld(o: WorldOptions = {}) {
@@ -3194,13 +3195,21 @@ test.each(["event", "prepare-patch"] as const)("a request round that dies after 
   minute();
   expect(await localPoll(w)).toBe(""); // the round that ended answered it
 });
-test("a request round that dies after its push keeps the change, and never starts the ticket from the start", async () => {
+test("a request round that dies after its push starts once more from what it pushed, and ends with a person", async () => {
   const w = await waitingWorld();
   ask(w);
   await pollRequests(w.ctx);
-  await dieAfter(w, "precommit-gate");
+  const dir = await dieAfter(w, "precommit-gate");
   expect(await localPoll(w)).toBe("8:3:5");
   expect(w.states).toEqual(["needs_approval"]);
+  w.ci.save("3", loadRecord(dir)); // as local-factory.sh does before it starts the round (local-factory.test.ts)
+  await pollRequests(w.ctx);
+  await drain(w, "build");
+  expect(w.restored.at(-1)).toBe("3");
+  expect(w.record.requestRounds!.at(-1)).toMatchObject({ requests: [{ body: "@factory add a screenshot" }], endedAt: expect.any(String) });
+  expect(w.states).toEqual(["needs_approval"]);
+  minute();
+  expect(await localPoll(w)).toBe(""); // the round that ended answered it
 });
 test("a conflict round that dies starts again, though the base branch did not move", async () => {
   const w = await waitingWorld();
@@ -3286,19 +3295,24 @@ test.each(["event", "triage", "prepare-patch"] as const)("a new run over an olde
 const diskFull = () => Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
 // Runs the queued build to its end. A step that throws ends it, as it ends local-run.sh.
 const runBuild = (w: ReturnType<typeof fakeWorld>) => drain(w, "build").catch(() => {}).then(minute);
-const BLOCKS: [string, WorldOptions, (w: ReturnType<typeof fakeWorld>) => void][] = [
-  ["its event step on a full disk", {}, (w) => void (w.ci.restoreRun = async () => { throw diskFull(); })],
-  ["its code review", { reviews: [[], ...Array.from({ length: 6 }, () => [B])] }, () => {}],
+// The last value: the run the next round starts from. The round is run 3, and the change names it once it pushed.
+const BLOCKS: [string, WorldOptions, (w: ReturnType<typeof fakeWorld>) => void, string][] = [
+  ["its event step on a full disk", {}, (w) => void (w.ci.restoreRun = async () => { throw diskFull(); }), "2"],
+  ["its code review", { reviews: [[], ...Array.from({ length: 6 }, () => [B])] }, () => {}, "2"],
+  ["its gate step, after its push", {}, (w) => void (w.tracker.mark = async (ref, m) => { if (m === "checked") throw new Error("Setting the label failed with status 403"); }), "3"],
+  ["its risk check, after its push", {}, (w) => void (w.host.checks = async () => { throw new Error("Reading the checks of change 5 failed with status 403"); }), "3"],
 ];
 // Change 5 of run 2 waited for a person, and the round for the first request blocked.
 async function blockedRound([, o, breaks]: (typeof BLOCKS)[number]) {
   const w = await waitingWorld(o);
-  const restoreRun = w.ci.restoreRun;
+  const { restoreRun } = w.ci, { checks } = w.host, { mark } = w.tracker;
   ask(w);
   await pollRequests(w.ctx);
   breaks(w);
   await runBuild(w);
-  w.ci.restoreRun = restoreRun; // the disk has room again
+  Object.assign(w.ci, { restoreRun }); // the disk has room again, and the host answers
+  Object.assign(w.host, { checks });
+  Object.assign(w.tracker, { mark });
   expect(w.states).toEqual(["blocked"]);
   return w;
 }
@@ -3306,9 +3320,11 @@ test.each(BLOCKS)("after a request round blocks in %s, a new request on the chan
   const w = await blockedRound(block);
   ask(w, "@factory and rename the prop");
   await localPoll(w); // the change waits for a person again
-  expect(await localPoll(w)).toBe("8:2:5");
+  expect(await localPoll(w)).toBe(`8:${block[3]}:5`);
   await pollRequests(w.ctx);
   await runBuild(w);
+  expect(w.workItemComments.join()).not.toContain("Round not started");
+  expect(w.restored.at(-1)).toBe(block[3]);
   expect(w.record.requestRounds!.at(-1)!.requests.map((r) => r.body)).toEqual(["@factory add a screenshot", "@factory and rename the prop"]);
 });
 // The request of the round that blocked is still unread. Started again with no word from a person, the round would block again every minute.
@@ -3485,7 +3501,8 @@ test.each([
   ["before its first step", waitingWorld, [], "finish:8:2:5:1"],
   ["after apply", waitingWorld, ["apply"], "finish:8:2:5:1"],
   ["after verify", waitingWorld, ["apply", "verify"], "finish:8:2:5:1"],
-  ["and the ticket had blocked before a person merged its change", blockedFirstRun, ["apply"], "finish:8::5:1"],
+  ["and the ticket had blocked before a person merged its change", blockedFirstRun, ["apply"], "finish:8:2:5:1"],
+  ["and the ticket had blocked, and the end of another run deleted its saved run", async () => { const w = await blockedFirstRun(); w.ci.runs.clear(); return w; }, ["apply"], "finish:8::5:1"],
 ] as const)("a finish run that dies %s starts again at the next poll, and its ticket is done and closed", async (_n, world, steps, entry) => {
   const w = await world();
   w.host.mergeByPerson("5", new Date().toISOString());

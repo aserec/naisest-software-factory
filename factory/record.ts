@@ -126,6 +126,8 @@ export function runFacts(r: RunRecord) {
     changeUrl: passedGate?.changeUrl,
     branch: passedGate?.branch,
     gateHead: passedGate?.sha, // the commit the gate pushed
+    // The gate pushed in this run, so after its newest event: the change names this run. An older push in the record is of the run it went on from.
+    pushed: r.steps.slice(r.steps.map((s) => s.step).lastIndexOf("event") + 1).some((s) => s.step === "precommit-gate" && !!(s.data as { passed?: true }).passed),
     commit: passedGate?.commit, // older records have none
     images: passedGate?.images, // older records have none
     uploadFailed: passedGate?.uploadFailed, // older records have none

@@ -168,7 +168,7 @@ const stepsOf = (q: QueuedRun) => (q.kind === "build" ? BUILD_STEPS : FINISH_STE
 
 // One run: a volume for run/, the earlier build run read-only when it has one, then each step in a new container.
 // A step that fails ends the run, as a failed CI job does. Afterwards run/ goes to RUNS_DIR (no node_modules);
-// a build run whose decision step ended well also gets `ok`, the mark buildRecord and restoreRun ask for.
+// a build run whose decision step ended well also gets `ok`, the mark buildRecord and restoreRun ask for. So does one that failed after its push: its change names it.
 // A run in progress, for a cancel from the dashboard: no next step starts, and kill ends the step's container.
 export interface Live { cancelled: boolean; kill?: () => Promise<unknown> }
 
@@ -235,7 +235,7 @@ export async function runOne(q: QueuedRun, id: string, { exec, base, open, image
     mkdirSync(out, { recursive: true });
     await helper(mounts.slice(0, 2), async (c) => void (await docker("cp", `${c}:${FACTORY_ROOT}/run`, out)));
     rmSync(join(out, "run", "target", "node_modules"), { recursive: true, force: true });
-    if (q.kind === "build" && decisionOk) writeFileSync(join(out, "ok"), "");
+    if (q.kind === "build" && (decisionOk || savedRuns(runsDir).find((r) => r.id === id)?.pushed)) writeFileSync(join(out, "ok"), "");
     try {
       const gone = pruneRuns(runsDir, queueDir, new Date(), [id]);
       if (gone.length) console.log(`run ${id}: deleted the saved runs no ticket can continue from: ${gone.join(" ")}`);
@@ -309,7 +309,8 @@ function queuedRuns(queueDir: string): Set<string> {
 }
 // The saved run ids, newest first, each with its ticket (record.json's workItem) and whether its record ends blocked.
 // decided: the factory decided on the record's change and did not merge it, so a blocked record is of a round or a finish run on that change.
-export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean; decided: boolean }[] {
+// pushed: the run pushed its work, so the change names it.
+export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean; decided: boolean; pushed: boolean }[] {
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir)
     .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n), { throwIfNoEntry: false })?.isDirectory()) // the poll may delete one meanwhile (dropRunsOf)
@@ -318,16 +319,17 @@ export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blo
       try {
         const r = loadRecord(join(runsDir, id, RUN_DIR));
         const f = runFacts(r);
-        return { id, ticket: r.workItem ?? "", blocked: r.steps.at(-1)?.step === "blocked", decided: f.decisionKind !== undefined && f.mergedSha === undefined };
+        return { id, ticket: r.workItem ?? "", blocked: r.steps.at(-1)?.step === "blocked", decided: f.decisionKind !== undefined && f.mergedSha === undefined, pushed: f.pushed };
       } catch {
-        return { id, ticket: `run ${id}`, blocked: false, decided: false }; // a run with no readable record is a ticket of its own
+        return { id, ticket: `run ${id}`, blocked: false, decided: false, pushed: false }; // a run with no readable record is a ticket of its own
       }
     });
 }
 
 // A blocked run never continues: factory_ready starts a new run. So a ticket whose newest saved run ended blocked
 // loses all its saved runs, except one a queued run names. When that run was a round or a finish run, the change it worked on stays open, and a
-// request on it starts a round from the newest ok build run (answerRequests in steps/requests.ts): that one stays too.
+// request on it starts a round from the build run the change names (answerRequests in steps/requests.ts): that one stays too. It is the newest ok one
+// that did not block, or that blocked after its push.
 // local-run.sh calls this after each run; pruneRuns too.
 // Returns the deleted run ids.
 export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): string[] {
@@ -339,7 +341,7 @@ export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): strin
     seen.add(r.ticket);
     if (!r.blocked) continue;
     blocked.add(r.ticket);
-    const build = r.decided && runs.find((x) => x.ticket === r.ticket && !x.blocked && existsSync(join(runsDir, x.id, "ok")));
+    const build = r.decided && runs.find((x) => x.ticket === r.ticket && (!x.blocked || x.pushed) && existsSync(join(runsDir, x.id, "ok")));
     if (build) kept.add(build.id);
   }
   const gone = runs.filter((r) => blocked.has(r.ticket) && !kept.has(r.id)).map((r) => r.id);
