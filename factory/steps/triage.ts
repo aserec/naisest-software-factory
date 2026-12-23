@@ -23,7 +23,8 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const ticket = await ctx.tracker.ticket(ref);
   // The run builds the open change of an earlier run again, so it also reads the requests on that change.
   const conv = conversation(ctx);
-  const state = buildTriageState(ticket.title, withRequests(ticket, [...(await conv.itemRequests(ref)), ...(await conv.changeRequests(ref))]), ticket.tags);
+  const changeRequests = (await conv.changeRequests(ref)).map(({ author, body, at }) => ({ author, body, at }));
+  const state = buildTriageState(ticket.title, withRequests(ticket, [...(await conv.itemRequests(ref)), ...changeRequests]), ticket.tags);
   let answers: TriageAnswers;
   try {
     answers = await askTriage(ctx.judge, state);
@@ -40,7 +41,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   if (picked.errors.length) return block(picked.errors.join("\n"));
   const row: RouterRow = { ...routed, ...picked.row };
   // Agents only ever see this checked text. A request round reads the work item again and checks an edited text (requests.ts).
-  ctx.record = { ...ctx.record, ticket: { title: state.title, description: state.description }, models: { author: `${row.author.harness}/${row.author.model}`, reviewer: `${row.reviewer.harness}/${row.reviewer.model}` } };
+  ctx.record = { ...ctx.record, ticket: { title: state.title, description: state.description }, ...(changeRequests.length && { changeRequests }), models: { author: `${row.author.harness}/${row.author.model}`, reviewer: `${row.reviewer.harness}/${row.reviewer.model}` } };
   save(ctx, "triage", { answers, outcome, row });
   if (outcome.kind !== "blocked") {
     const stopped = await duplicateCheck(ctx, ticket);
@@ -76,7 +77,7 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
 // Triage checks them for injection with the description, and the agents read them as part of it.
 // buildTriageState cuts the text at MAX_DESCRIPTION. The description gives way here, so a long one does not hide the comments.
 // ponytail: comments that fill the limit on their own still lose the newest. Summarise them if that bites.
-export function withRequests(ticket: Ticket, requests: Comment[]): string {
+export function withRequests(ticket: Ticket, requests: Pick<Comment, "author" | "body" | "at">[]): string {
   const comments = [...requests].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
   return `${ticket.body.slice(0, Math.max(0, MAX_DESCRIPTION - comments.length))}${comments}`;
 }
