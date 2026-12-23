@@ -39,6 +39,7 @@ export interface StepContext {
   dir: string; // the target clone, cwd for agents
   repo: Repo;
   sleep(ms: number): Promise<void>;
+  keep?: () => void; // writes the record in the run folder now, and not when the step ends (runStep sets it)
   step?: string; // the step now running, set by withStep
   job?: string; // the CI job, set by runStep; a block saves it, since a step can run inside another
   stepEvent?: string; // the ID of its step_start event, the parent of what the step sends (withStep sets both)
@@ -191,12 +192,13 @@ export async function agent(ctx: StepContext, role: Role, choice: RoleChoice, jo
   return r;
 }
 
-// The commands the author may run: the gate's own, so it can check its work as the gate will, the target's extra author commands, and the screenshot and video scripts.
+// The commands the author may run: the gate's own, so it can check its work as the gate will, resolve and resolveTest, to run them again
+// after a fix, the target's extra author commands, and the screenshot and video scripts.
 // Claude Code checks a chained command part by part, so each part of `a && b` is its own allow entry.
 export const SHOOT = "bash run/shoot.sh";
 export const RECORD = "bash run/record.sh";
 export const agentCommands = (c?: FactoryCommands) =>
-  c ? [c.lint, c.test, c.build, c.preview, ...(c.author ?? [])].filter((x): x is string => !!x).flatMap((x) => x.split(/&&|\|\||;/).map((p) => p.trim()).filter(Boolean)).concat(c.preview ? [SHOOT, RECORD] : []) : [];
+  c ? [c.lint, c.test, c.build, c.preview, c.resolve, c.resolveTest, ...(c.author ?? [])].filter((x): x is string => !!x).flatMap((x) => x.split(/&&|\|\||;/).map((p) => p.trim()).filter(Boolean)).concat(c.preview ? [SHOOT, RECORD] : []) : [];
 
 // The clone sits in a folder named run/, so an agent took the factory's run/ for its own. The absolute path settles it.
 export const rootLine = (dir: string) => `This repo's root is \`${dir}\`. Every \`run/\` path in these rules is under \`${join(dir, "run")}/\`.`;
@@ -364,6 +366,7 @@ export async function runStep(
   const output = ctx.ci.vars.job ? undefined : copyOutput(ctx);
   const log = () => (output ? { log: output() } : {});
   ctx.job = ctx.step = name;
+  ctx.keep = () => saveRecord(ctx.record, dir);
   ctx.stepEvent = undefined;
   takeSnapshot(ctx);
   // Do not leave the ticket stuck in a running state. A block needs a ticket; without one it throws and we go on.

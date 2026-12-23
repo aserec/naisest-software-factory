@@ -10,10 +10,12 @@ import { NEXT, ENDED, facts, inbox, isMain, modelRow, notify, runStep, save, swi
 import { block, closedOutcome, stopReason, stopped } from "./run";
 
 export const ASKED = "a person asked for changes";
+const UNREVIEWED = "the repo's resolve command resolved the conflicts, and no review read the result";
 const FAKE_ERRORS = "this ticket comes from fake errors (logSource files), so a person must merge it";
 
 // A fix for an error that does not exist must never reach the default branch alone.
 // A run with a person's request never merges without a person, also when it resumes later.
+// A round that the target's resolve command did with no agent waits for a person too, because no review read its result.
 // mergeAll (the merge_all switch) merges past the risk checks, but never a change with a secret in it
 // and never a change whose proof failed. An unsure proof reviewer does not stop it: only a failed proof does.
 function decide(ctx: StepContext, ticket: Ticket, mergeAll: boolean): MergeDecision {
@@ -24,6 +26,8 @@ function decide(ctx: StepContext, ticket: Ticket, mergeAll: boolean): MergeDecis
   if (ticket.marks.includes("watcher") && ctx.seams.logSource === "files") d = { kind: "needs_approval", reasons: [...reasons(), FAKE_ERRORS] };
   const bad = facts(ctx).riskCheck?.thresholdErrors ?? [];
   if (bad.length) d = { kind: "needs_approval", reasons: [...reasons(), ...bad] };
+  // The newest round, open or not: askPerson ends it before its last calls, and a network error there runs this step again.
+  if (ctx.record.requestRounds?.at(-1)?.resolved) d = { kind: "needs_approval", reasons: [...reasons(), UNREVIEWED] };
   return facts(ctx).requested ? { kind: "needs_approval", reasons: [ASKED, ...reasons()] } : d;
 }
 
@@ -116,7 +120,7 @@ const DECIDERS: [RegExp, string, string][] = [
   [/^a person asked/, "🔵", "A person"],
   [/^Settings:|^auto-merge is switched off/, "🔵", "Dashboard settings"],
   [/router row may not merge/, "🔵", "Model router"],
-  [/fake errors/, "🔵", "Factory rule"],
+  [/fake errors|^the repo's resolve command/, "🔵", "Factory rule"],
   [/^triage risk/, "🔵", "Triage"],
   [/^code review/, "🔴", "Code review"],
   [/^the precommit gate/, "🔴", "Precommit gate"],
@@ -148,7 +152,8 @@ export async function askPerson(ctx: StepContext, reasons: string[]): Promise<St
   const round = f.openRound;
   if (round) {
     const authors = [...new Set(round.requests.map((r) => r.author))].map((a) => `@${a}`).join(" ");
-    const done = round.conflicts ? `The factory merged \`${await ctx.codeHost.baseBranch()}\` and resolved the conflicts.` : `The factory finished the round for the requests of ${authors}.`;
+    const how = round.resolved ? " This repo's `resolve` command did it, with no agent, so there was no new review. `resolveTest` passed on the result." : "";
+    const done = round.conflicts ? `The factory merged \`${await ctx.codeHost.baseBranch()}\` and resolved the conflicts.${how}` : `The factory finished the round for the requests of ${authors}.`;
     await ctx.codeHost.commentChange(change, md("✅", "Round finished", done, round.answer?.slice(0, 4000)));
   }
   // With nothing read yet: the run's first event, so a request written while the run was paused still counts as new.

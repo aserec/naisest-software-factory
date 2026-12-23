@@ -99,6 +99,11 @@ test("preview and previewUrl go together and previewUrl is a URL", () => {
   expect(() => parseFactoryFile(BASE + "preview: pnpm dev\npreviewUrl: not-a-url\n")).toThrow();
   expect(parseFactoryFile(BASE + "preview: pnpm dev\npreviewUrl: http://localhost:3000\n")).toMatchObject({ preview: "pnpm dev", previewUrl: "http://localhost:3000" });
 });
+test("resolve and resolveTest go together, so nothing that resolve wrote goes unchecked", () => {
+  expect(() => parseFactoryFile(BASE + "resolve: make resolve\n")).toThrow(/resolve and resolveTest go together/);
+  expect(() => parseFactoryFile(BASE + "resolveTest: make test\n")).toThrow(/resolve and resolveTest go together/);
+  expect(parseFactoryFile(BASE + "resolve: make resolve\nresolveTest: make test\n")).toMatchObject({ resolve: "make resolve", resolveTest: "make test" });
+});
 test("previewUrl may hold {port}, the run's own port", () => {
   expect(parseFactoryFile(BASE + "preview: pnpm dev --port {port}\npreviewUrl: http://127.0.0.1:{port}/es\n").previewUrl).toBe("http://127.0.0.1:{port}/es");
   expect(() => parseFactoryFile(BASE + "preview: pnpm dev\npreviewUrl: not-a-url-{port}\n")).toThrow();

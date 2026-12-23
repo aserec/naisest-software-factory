@@ -144,7 +144,7 @@ export async function requestRound(ctx: StepContext, ref: TicketRef, buildRun: s
     await conv.write(ref, { kind: "conflictRound", text: md("🔀", "Conflict round", `The change has conflicts with \`${base}\`. The factory merges \`${base}\` into it and resolves them in a new round.`) });
   } else await conv.write(ref, { kind: "cursor", text: md("🔁", "New round", `The factory started another round for the requests of ${authors}.`), at: newest });
   for (const m of ["implemented", "reviewed", "checked", "risk_checked"] as const) if (t.marks.includes(m)) await ctx.tracker.unmark(ref, m);
-  const rounds = [...(ctx.record.requestRounds ?? []), { cursor: newest, requests, ...(conflicts && { conflicts: true as const }), costAtStart: ctx.record.costUsd, tokensAtStart: ctx.record.tokens ?? { input: 0, output: 0 } }];
+  const rounds = [...(ctx.record.requestRounds ?? []), { cursor: newest, requests, ...(conflicts && { conflicts: true as const, ...(edited && { edited: true as const }) }), costAtStart: ctx.record.costUsd, tokensAtStart: ctx.record.tokens ?? { input: 0, output: 0 } }];
   ctx.record = { ...ctx.record, ticket: { title: fresh.title, description: fresh.description }, rounds: { review: 0, gate: 0 }, requestRounds: rounds };
   return continueAt(ctx, ref, "prepare-patch", { fromPipeline: buildRun, sessionId: facts(ctx).session, round: rounds.length });
 }

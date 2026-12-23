@@ -46,13 +46,15 @@ async function attachAll(ctx: StepContext, images: Record<string, Buffer>) {
 
 export async function run(ctx: StepContext): Promise<StepOutcome> {
   const ref = ticketRef(ctx);
-  const stop = await install(ctx);
+  // Prepare-patch ran resolveTest on this same code, so all that is left is to push it.
+  const resolved = facts(ctx).openRound?.resolved;
+  const stop = resolved ? undefined : await install(ctx);
   if (stop) return stop;
   const max = (await thresholds(ctx)).values.maxAgentRounds;
   // Done only when code review passed on the code the gate passed. A continued gate job may hold changes no review saw.
   let unreviewed = facts(ctx).resumeAt === "precommit-gate";
   let result;
-  for (;;) {
+  while (!resolved) {
     // A resumed run goes on from its last round. A check after the last fix counts as the last round, never one more.
     const start = Math.min(ctx.record.rounds.gate + 1, max);
     result = await precommitGate({ fix: (feedback) => fix(ctx, feedback), run: async (cmd) => {
@@ -86,8 +88,8 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const branch = `${changeBranchPrefix(ref)}${slug(withoutMarks(ctx.record.ticket!.title))}`;
   const sha = await ctx.repo.commitAndPush(branch, commit.message);
   const c = await ctx.codeHost.openChange(branch, title, body, ref);
-  save(ctx, "precommit-gate", { passed: true, rounds: result.rounds, branch, sha, change: c.ref, changeUrl: c.url, images: links, uploadFailed: failed, commit });
-  await ctx.tracker.mark(ref, "checked"); // after the secret scan: a change that is not pushed is not checked
+  save(ctx, "precommit-gate", { passed: true, rounds: ctx.record.rounds.gate, branch, sha, change: c.ref, changeUrl: c.url, images: links, uploadFailed: failed, commit });
+  if (!resolved) await ctx.tracker.mark(ref, "checked"); // after the secret scan: a change that is not pushed is not checked
   return NEXT;
 }
 

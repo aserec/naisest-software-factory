@@ -72,6 +72,10 @@ export async function review(ctx: StepContext, job: "code-review" | "precommit-g
 }
 
 export async function run(ctx: StepContext): Promise<StepOutcome> {
+  if (facts(ctx).openRound?.resolved) {
+    console.log("The target's resolve command resolved the conflicts and no agent changed the code, so there is nothing new to review.");
+    return NEXT;
+  }
   const stop = await install(ctx);
   if (stop) return stop;
   const r = await review(ctx, "code-review");

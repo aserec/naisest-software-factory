@@ -105,7 +105,7 @@ A person asks for more work on a factory merge request by writing a comment with
 A round is one more pass of work on the same run and the same merge request.
 
 1. The event step starts the round: it loads the run's record, takes the work item to `factory_running`, comments `The factory started another round for the requests of @<authors>.`, and clears the marks `implemented`, `reviewed`, `checked` and `risk_checked`. The review and gate counters start at zero. It reads the work item again, so the author and the reviewer of the round get the ticket as it is now, for example with a decision a person wrote into it after the first run. An edited ticket goes through the injection check below like a request. The run keeps its run ID, so the dashboard shows the round's steps under the same run.
-2. Prepare-patch merges the newest `develop` into the restored work tree before install, so the author works on the current code. If that merge has conflicts, the author gets the conflict prompt and the conflicted files with the requests.
+2. Prepare-patch merges the newest `develop` into the restored work tree before install, so the author works on the current code. If that merge has conflicts, the target's `resolve` command, when it has one, runs first. The author gets the conflict prompt and the files that are still conflicted with the requests.
 3. Prepare-patch resumes the author's saved session with the requests, each in its own `<request author="...">` wrapper. If the saved session cannot be loaded, the author starts again with a new session, the prepare prompt, the ticket and the requests. The author ends with one line per request. A usage limit pauses a round like any run (`factory_waiting`) and the retry continues it.
 4. Code review, the precommit gate and the risk check run again, and set the four marks again as each passes.
 5. The decision is always `factory_needs_approval`, with `a person asked for changes` as the first reason, even for a ticket that could merge alone, and also when the same run resumes later. The factory comments `The factory finished the round for the requests of @<authors>.` on the merge request with the author's answer (cut to 4,000 characters), then the usual needs-a-person comment ending with the cursor line. The round keeps its own review rounds, gate rounds, cost and tokens in the record.
@@ -118,8 +118,11 @@ The cursor of that last comment is the newest of the round's cursor and the newe
 A round also starts with no request when the open merge request has conflicts with `develop` and no conflict round has tried since `develop` moved (`conflictsDue` in `factory/steps/requests.ts`). The poller starts the same round build for it.
 
 1. The factory comments `Conflict round` on the work item (this is the cursor for conflicts, so the poller does not ask again) and sends the merge request's conflict flag to the dashboard, which shows a badge.
-2. The factory merges `develop` into the work tree. The author resolves the conflicts, runs lint, test and build, and rewrites the commit message (`prompts/conflicts.md`).
-3. Review, gate and risk check run again. The decision is `factory_needs_approval`, as after any round.
+2. The factory merges `develop` into the work tree and installs. When the target has the commands `resolve` and `resolveTest`, it runs `resolve` on the merged files. If no conflict is left, it runs `resolveTest`, and when that passes the round has no author, no review and no gate commands. The gate only pushes the change, and the work item gets no `factory_reviewed` and no `factory_checked`.
+3. In any other case the author resolves the conflicts that are left, with the output of both commands, runs lint, test and build, and rewrites the commit message (`prompts/conflicts.md`). Then review and gate run again. An install that fails, a ticket that a person edited since the last round, or a step that runs again in the same round, after a network error or by hand, needs the author too.
+4. The risk check and the decision run again. A change that `resolve` resolved always waits for a person (`factory_needs_approval`), because no review read the result, and the comment on the merge request says so.
+
+A round with conflicts reads both commands from the Settings page, or from the `.factory.yml` of the base branch. So a merge request opened before the target had them uses them too, and a change cannot write its own. The scripts those commands call are the merged ones, with any edit the change made to them. See [the resolve command decision](adr/2026-12-22-resolve-command-for-conflicts.md).
 
 A conflict round has no requests, so it skips the injection check and has no authors.
 
@@ -208,7 +211,7 @@ The Switches page groups the switches by part of the factory and gives each a pl
 | `questions` | A run that would ask questions on the ticket stops instead. |
 | `prepare_patch` | A run stops before Claude writes the change. |
 | `auto_merge` | Every change goes to a person for approval. |
-| `merge_all` | Only changes that pass the risk checks merge alone. This switch is off until a person turns it on. When on, every change merges without a person unless the `secret` rule failed, the proof failed, a person asked for changes, or the ticket comes from fake errors. `auto_merge` and `apply` must also be on. |
+| `merge_all` | Only changes that pass the risk checks merge alone. This switch is off until a person turns it on. When on, every change merges without a person unless the `secret` rule failed, the proof failed, a person asked for changes, the target's `resolve` command resolved its conflicts with no agent, or the ticket comes from fake errors. `auto_merge` and `apply` must also be on. |
 | `apply` | A run stops before it merges. |
 | `retry` | The retry schedule resumes no `factory_waiting` run. |
 | `watcher` | The watcher opens no tickets. |
