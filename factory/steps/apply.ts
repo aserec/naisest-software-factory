@@ -1,4 +1,5 @@
-import { NEXT, facts, isMain, runStep, save, switchOn, ticketRef, type StepContext, type StepOutcome } from "./context";
+import { parseFactoryFile } from "../config";
+import { NEXT, controls, facts, isMain, runStep, save, switchOn, ticketRef, type StepContext, type StepOutcome } from "./context";
 import { block, stopped } from "./run";
 import { mergeMessage } from "./change-text";
 import { mergeReviewed } from "./merge";
@@ -8,14 +9,23 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const change = ctx.ci.vars.change;
   if (!change) throw new Error("This finish run has no change");
   const f = facts(ctx);
+  const workItem = `${ctx.target.projectPath}#${ref}`;
+  // A person merged the change of a blocked ticket (finishMerged): no build run, so no event step on record. There is nothing to merge or to compare.
+  const noRecord = ctx.ci.vars.skipApply && !f.eventAt;
   // The record must belong to this ticket and this change, not to some other run.
-  if (ctx.record.workItem !== `${ctx.target.projectPath}#${ref}` || f.change !== change) {
+  if (!noRecord && (ctx.record.workItem !== workItem || f.change !== change)) {
     return block(`The run record is for another ticket or change (${ctx.record.workItem || "none"}), so the factory did not merge change ${change}.`);
   }
   if (ctx.ci.vars.skipApply) {
     // A person merged by hand. Nothing to merge; verify checks the landed commit.
     const c = await ctx.codeHost.change(change);
     if (!c.merged) return block(`The finish run expected change ${change} to be merged, but it is ${c.open ? "open" : "closed"}.`);
+    if (noRecord) {
+      ctx.record = { ...ctx.record, workItem };
+      // Verify reads the smoke command from the record: the target's commands, from where prepare-patch takes them.
+      const factoryFile = (await controls(ctx)).settings?.factoryFile ?? (await ctx.codeHost.readFile(".factory.yml"));
+      if (factoryFile) save(ctx, "prepare-patch", { commands: parseFactoryFile(factoryFile) });
+    }
     save(ctx, "apply", { change, sha: c.landedSha, skipped: true });
     await ctx.tracker.mark(ref, "merged");
     return NEXT;
