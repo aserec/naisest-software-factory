@@ -191,6 +191,16 @@ test("the work item's requests are every one on it, oldest first, whatever the c
   w.tracker.say("8", "dev", "no mention", T3);
   expect((await w.conv.itemRequests("8")).map((c) => c.body)).toEqual(["@factory answer one", "@factory answer two"]);
 });
+test("the change's requests are every one on the open change, oldest first, whatever the cursor, and none once it is closed", async () => {
+  const w = await world();
+  w.host.sayOnChange(w.change, "ana", "@factory second", T2);
+  w.host.sayOnChange(w.change, "dev", "@factory first", T1);
+  w.host.sayOnChange(w.change, "dev", "no mention", T3);
+  await w.conv.write("8", { kind: "cursor", text: "Waiting.", at: T3 });
+  expect((await w.conv.changeRequests("8")).map((c) => c.body)).toEqual(["@factory first", "@factory second"]);
+  await w.host.closeChange(w.change);
+  expect(await w.conv.changeRequests("8")).toEqual([]);
+});
 test("the trust of an author is asked once for the run, and a failed ask is asked again", async () => {
   const w = await world();
   const trusted = vi.fn(async (a: string) => a !== "stranger");

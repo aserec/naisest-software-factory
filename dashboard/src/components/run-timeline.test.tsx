@@ -245,6 +245,19 @@ test("a blocked run says why at the top, in the first paragraph of the factory's
   expect(heading.nextElementSibling?.textContent).toBe("Code review did not pass after 5 rounds.");
 });
 
+test("a run that goes on with a round after a block no longer says why it blocked, and says the new reason when it blocks again", async () => {
+  const blocked = (at: string, reason: string) => ev("run_end", at, { data: { outcome: "blocked", reason } });
+  const round = [...events, blocked("06", "The disk is full."), ev("step_start", "07", { step: "prepare-patch" })];
+  stream(round);
+  renderWithQuery(<RunTimeline run="r1" state="running" />);
+  await screen.findByRole("button", { name: /Code review/ });
+  expect(screen.queryByRole("heading", { name: "Blocked because" })).toBeNull();
+  cleanup();
+  stream([...round, blocked("08", "The tests fail.")]);
+  renderWithQuery(<RunTimeline run="r1" state="blocked" />);
+  expect((await screen.findByRole("heading", { name: "Blocked because" })).nextElementSibling?.textContent).toBe("The tests fail.");
+});
+
 test("a waiting run says at the top what it waits for, in the factory's whole message", async () => {
   const reason = "Waiting for GitHub. GitHub refused the `prepare-patch` step: it is over a rate limit. The factory tries it again in 10 minutes (try 1 of 10).";
   stream([...events, ev("label_change", "06", { data: { to: "waiting", reason } })]);

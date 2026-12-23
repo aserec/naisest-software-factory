@@ -119,7 +119,8 @@ export function doneBeforeResume(ctx: StepContext, name: string): boolean {
 }
 
 // The outcomes a step returns to pause or block its run. applyOutcome makes their writes.
-// A blocked run never continues: factory_ready starts a new run, and the runner deletes the ticket's saved runs (dropBlockedRuns).
+// A blocked run never continues: factory_ready starts a new run, a request on a change the factory had decided on starts a round on that change
+// (answerRequests), and the runner deletes the saved runs neither needs (dropBlockedRuns).
 export const block = (reason: string): StepOutcome => ({ kind: "blocked", reason });
 // The agent hit a usage limit: keep the session so a later run can resume it.
 export const waiting = (step: PausableStep, session: string, commands?: FactoryCommands): StepOutcome => ({ kind: "waiting", step, session, commands });

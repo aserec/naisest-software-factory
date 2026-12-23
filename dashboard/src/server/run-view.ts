@@ -10,7 +10,7 @@ export interface LastStep { step: string; startedAt: string; ended: boolean; sin
 
 export interface RunView {
   state?: FactoryState; // the run's newest label_change, else the fallback
-  ended: boolean; // the run has a run_end event
+  ended: boolean; // the run has a run_end event, and no step started after it
   paused: boolean; // halted before a final state and waits to go on
   stuck: boolean; // the last step runs past its limit, and the run is neither ended nor paused
   lastStep?: LastStep;
@@ -43,6 +43,9 @@ export function trackStep(last: LastStep | undefined, e: { type: string; step?: 
   return last;
 }
 
+// A step that starts after the run's end: a person's request started a round on the change of a blocked run, and a round keeps the run's ID.
+export const reopens = (e: { type: string; at: string }, endedAt: string | undefined): boolean => e.type === "step_start" && endedAt !== undefined && e.at > endedAt;
+
 // The limit of the round that runs now: the nested step's while one runs, else the step's own.
 export const stepLimit = (l: LastStep, limits: Record<string, number>): number | undefined => limits[l.inner ?? l.step];
 
@@ -52,12 +55,16 @@ export const labelState = (to: string) => STATES.find((s) => s === to.replace(/^
 export function runView({ events, requests = [], newer = false, limits = {}, now = new Date(), fallback }: RunViewInput): RunView {
   let state: FactoryState | undefined;
   let lastStep: LastStep | undefined;
-  let ended = false;
+  let endedAt: string | undefined;
   for (const e of events) {
     if (e.type === "label_change") state = labelState(e.data.to);
-    else if (e.type === "run_end") ended = true;
-    else lastStep = trackStep(lastStep, e);
+    else if (e.type === "run_end") endedAt = e.at;
+    else {
+      if (reopens(e, endedAt)) endedAt = undefined;
+      lastStep = trackStep(lastStep, e);
+    }
   }
+  const ended = endedAt !== undefined;
   state ??= fallback;
   const paused = !!state && PAUSED.includes(state);
   const limit = lastStep && stepLimit(lastStep, limits);

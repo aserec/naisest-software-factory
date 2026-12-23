@@ -20,6 +20,7 @@ describe("actions", () => {
     ["needs_approval", { events: [label("needs_approval")] }, []],
     ["blocked", { events: [label("blocked")] }, ["ready"]],
     ["blocked and ended", { events: [label("blocked"), ev("run_end", { outcome: "blocked" })] }, ["ready"]],
+    ["a round that a request started after the block", { events: [label("blocked"), ev("run_end", { outcome: "blocked" }), label("running"), ev("step_start", {}, { step: "event", at: ago(0) })] }, ["stop"]],
     ["needs info", { events: [label("needs_info")] }, ["ready"]],
     ["blocked, a newer run exists", { events: [label("blocked")], newer: true }, []],
     ["blocked, a ready waits", { events: [label("blocked")], requests: [req("ready")] }, []],

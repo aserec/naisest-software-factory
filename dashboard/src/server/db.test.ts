@@ -202,6 +202,17 @@ describe("runs", () => {
     expect(db.runs({})).toHaveLength(2);
   });
 
+  // A `@factory` request on a reviewed change starts a round on the same run, also after that run blocked.
+  it("counts a run as open again once a step starts after its end, until it ends again", () => {
+    const db = openDb(":memory:");
+    db.addEvents([ev("run_start", {}, { at: at(1) }), ev("run_end", { outcome: "blocked" }, { at: at(1, 1) })]);
+    expect([db.ended("r1"), db.runs({})[0].outcome]).toEqual([true, "blocked"]);
+    db.addEvents([ev("step_start", {}, { step: "event", at: at(1, 2) })]);
+    expect([db.ended("r1"), db.runs({})[0].outcome, db.runs({})[0].endedAt]).toEqual([false, undefined, undefined]);
+    db.addEvents([ev("run_end", { outcome: "done" }, { at: at(1, 3) })]);
+    expect([db.ended("r1"), db.runs({})[0].outcome]).toEqual([true, "done"]);
+  });
+
   it("lists the run saved last first when two runs of a ticket start at the same time", () => {
     const db = openDb(":memory:");
     db.addEvents([ev("run_start", {}, { run: "old" }), ev("run_start", {}, { run: "new" })]);

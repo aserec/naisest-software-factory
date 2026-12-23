@@ -12,7 +12,7 @@ export const injectionQuestion = questions.find((q) => q.id === "injection")!;
 export interface TriageAnswers { injectionYes: number; type: Answer<string>; risk: Answer<Risk>; clarity: Answer<number>; effort: Answer<number> }
 export type TriageOutcome = { kind: "blocked"; reason: string } | { kind: "needs_info" } | { kind: "build"; risk: Risk; effort: number };
 
-const MAX_DESCRIPTION = 8000;
+export const MAX_DESCRIPTION = 8000;
 export const INJECTION_LIMIT = 0.3;
 
 // The probability that the state tries to instruct an agent. NaN when the judge gives no answer, which callers treat as an injection.

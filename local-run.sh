@@ -131,8 +131,8 @@ done
 prune_runs() {
   node --import "$tsx" --input-type=module -e "const { pruneRuns } = await import('$root/factory/worker.ts'); const gone = pruneRuns(process.argv[1], process.argv[2], new Date(), [process.argv[3]]); if (gone.length) console.log('deleted the saved runs no ticket can continue from: ' + gone.join(' '))" "$runs" "$root/.cache/queue" "$run_id"
 }
-# A blocked run never continues: keep only its record, so pruneRuns deletes every saved run of its ticket, this one
-# too. run/ goes as well.
+# A blocked run never continues: keep only its record, so pruneRuns deletes the saved runs of its ticket, this one
+# too. After a round it leaves the build run the change names, for the next round. run/ goes as well.
 last=$(node -p 'JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1)?.step' 2>/dev/null || true)
 if [ "$last" = blocked ]; then
   mkdir -p "$runs/$run_id/run" && cp run/record.json "$runs/$run_id/run/"
