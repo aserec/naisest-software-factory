@@ -67,16 +67,26 @@ esac`;
 const onMac = test.skipIf(process.platform !== "darwin"); // a CI image may have no rsync
 
 // The change names the dead run, and only its slot has what that run pushed. Ticket 9 takes the slot before the round starts in another.
+// In the risk check it dies while the second poll reads: only keep_pushed before that start can still keep it.
 const CUT_COPY = `for to; do :; done; [ ! -f "$HOME/cut" ] || exec /usr/bin/rsync "$@"; touch "$HOME/cut"; mkdir -p "$to/target"; ${DIES}`;
+const DIES_IN_POLL = `touch "$HOME/poll"; while [ ! -f "$HOME/reads" ]; do /bin/sleep 0.05; done; ${DIES}`;
+const READS = 'touch "$HOME/reads"; while [ -f "$HOME/factory/slots/t-1/pid" ]; do /bin/sleep 0.05; done';
 onMac.each([
-  ["in the risk check", { steps: { "risk-check": DIES } }],
+  ["in the risk check", { steps: { "risk-check": DIES_IN_POLL } }],
   ["while its copy is saved", { bin: { rsync: CUT_COPY } }],
 ])("a round goes on with what the run before it pushed, when that run died %s", (_n, o) => {
-  const { saved, log } = loop(["echo 8", "echo 9 8:$first:5"], o);
+  const { saved, log } = loop(["echo 8", `${READS}; echo 9 8:$first:5`], o);
   const dead = saved[0].run;
   const round = saved.find((s) => s.run !== dead && s.work.includes(dead));
   expect(round?.work, log).toEqual([dead, round?.run]);
   expect(round?.ok).toBe(true);
+}, 120_000);
+
+// A person merged the dead run's change. The poll starts its finish run with the run's record only when it finds the copy (savedRunOf in
+// steps/poller.ts). Here ticket 9 starts only then.
+onMac("the first poll after a run died past its push finds the copy of that run", () => {
+  const { saved, log } = loop(["echo 8", '[ ! -f "$runs/$first/ok" ] || echo 9'], { steps: { "risk-check": DIES } });
+  expect(saved, log).toHaveLength(2);
 }, 120_000);
 
 // Its change still names the run before it. Marked ok, the dead run would be the ticket's newest one, and pruneRuns would delete the other.

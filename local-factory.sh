@@ -154,6 +154,7 @@ case "${1:-}" in
     # The poll already posted for a round or a restart, so dropping it would lose that run.
     pending=()
     while true; do
+      keep_pushed # before the polls too: one that finds a merge by hand reads the copy of the run the change names (savedRunOf in steps/poller.ts)
       left=()
       for p in ${pending[@]+"${pending[@]}"}; do
         read -r target entry <<< "$p"
