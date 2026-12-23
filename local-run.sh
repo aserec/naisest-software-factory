@@ -106,6 +106,7 @@ tsx=$(cd "$root" && node -p 'require("url").pathToFileURL(require.resolve("tsx")
 provider_keys=$(cd "$root" && node --import "$tsx" --input-type=module -e 'const { loadSeams, providerKeys } = await import("./factory/config.ts"); console.log(providerKeys(loadSeams()).join(" "))')
 for step in "${steps[@]}"; do
   echo "== $step"
+  failed=""
   # The step reads the files and deletes them. Only a token that is set gets a file and a variable.
   tokens=()
   [ -z "${GL_TOKEN:-}" ] || { printf %s "$GL_TOKEN" > "$secrets/gl"; tokens+=(FACTORY_GITLAB_TOKEN="$secrets/gl"); }
@@ -121,14 +122,16 @@ for step in "${steps[@]}"; do
   env -i PATH="$PATH" HOME="$HOME" CLAUDE_CONFIG_DIR="$PWD/run/claude-home" PLAYWRIGHT_BROWSERS_PATH="$browsers" CI_SERVER_URL=https://gitlab.example.com \
     CI_PROJECT_ID=1 CI_PIPELINE_ID=1 FACTORY_RUN_ID="$run_id" FACTORY_PIPELINE="$pipeline" FACTORY_LOCAL_FINISH=1 FACTORY_TARGET="$target" \
     FACTORY_WORK_ITEM_IID="$iid" FACTORY_ID="${FACTORY_ID:-}" FACTORY_PORT="${FACTORY_PORT:-}" FACTORY_BUILD_PIPELINE_ID="${FACTORY_BUILD_PIPELINE_ID:-}" FACTORY_MR_IID="${FACTORY_MR_IID:-}" FACTORY_SKIP_APPLY="${FACTORY_SKIP_APPLY:-}" FACTORY_GIT_EMAIL="${FACTORY_GIT_EMAIL:-}" "${tokens[@]}" FACTORY_DASHBOARD_TOKEN="$secrets/dash" FACTORY_DASHBOARD_URL="${FACTORY_DASHBOARD_URL:-https://localhost:3000}" NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$HOME/Library/Application Support/mkcert/rootCA.pem}" FACTORY_PNPM_STORE="$store" FACTORY_GIT_CACHE="$gitcache" TENSORX_API_KEY="${TENSORX_API_KEY:-}" CELERIS_API_KEY="${CELERIS_API_KEY:-}" \
-    node --import "$tsx" "$root/$([ "$step" = resume ] && echo factory/local-resume.ts || echo "factory/steps/$step.ts")"
+    node --import "$tsx" "$root/$([ "$step" = resume ] && echo factory/local-resume.ts || echo "factory/steps/$step.ts")" || failed=$?
   # A round's event step restored the earlier run's run/ and its run-id: this run keeps its own number.
   [ "$step" != event ] || echo "$run_id" > run/run-id
   # The gate pushed, so the change names this run now, and its copy is only made after the last step. If the run dies before that,
-  # this mark tells local-factory.sh (keep_pushed) to keep run/. A gate step that skipped or paused pushed nothing.
-  if [ "$step" = precommit-gate ] && node -e 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps.at(-1); process.exit(s?.step === "precommit-gate" && s.data.passed ? 0 : 1)' 2>/dev/null; then
+  # this mark tells local-factory.sh (keep_pushed) to keep run/. The same when a step fails after the push, in the gate step or later.
+  # A gate step that skipped or paused pushed nothing: the record has no push after the event step (as `pushed` in factory/record.ts).
+  if [ "$step" = precommit-gate ] && node -e 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps; process.exit(s.slice(s.map((x) => x.step).lastIndexOf("event") + 1).some((x) => x.step === "precommit-gate" && x.data.passed) ? 0 : 1)' 2>/dev/null; then
     touch run/pushed
   fi
+  [ -z "$failed" ] || exit "$failed" # a failed step ends the run
 done
 # As the worker does after each run: pruneRuns (factory/worker.ts) deletes the saved runs no ticket can continue from,
 # a blocked ticket's runs too, and keeps this run unless it blocked. The worker path sits in the code, not in argv:

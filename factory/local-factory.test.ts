@@ -10,8 +10,9 @@ import { TSX_IMPORT } from "./agents";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const step = (name: string, data = {}) => JSON.stringify({ step: name, data });
-const record = (...steps: string[]) => `echo '{"workItem":"g/r#8","steps":[${steps.join(",")}]}' > run/record.json`;
+const record = (...steps: string[]) => `echo '{"workItem":"g/r#'"$FACTORY_WORK_ITEM_IID"'","steps":[${steps.join(",")}]}' > run/record.json`;
 const PUSHED = step("precommit-gate", { passed: true, change: "5" });
+const DECIDED = step("decision", { kind: "needs_approval", reasons: [] });
 const DIES = "kill -9 $PPID"; // ends local-run.sh there, as a reboot would
 
 // Runs the loop until every poll is used up and no run is at work. `polls`: one line of shell per poll, which prints its entries; $first
@@ -23,6 +24,8 @@ function loop(polls: string[], { steps = {}, nth = 1, bin = {} }: { steps?: Reco
   const put = (path: string, text: string, mode?: number) => { mkdirSync(dirname(join(home, path)), { recursive: true }); writeFileSync(join(home, path), text, { mode }); };
   for (const f of ["local-factory.sh", "local-run.sh"]) put(`factory/${f}`, readFileSync(join(HERE, f), "utf8"), 0o755);
   put("factory/targets/t.yml", "maxRuns: 2\n");
+  put("factory/package.json", '{"type":"module"}');
+  put("factory/factory/worker.ts", `export * from ${JSON.stringify(join(HERE, "factory/worker.ts"))};\n`);
   put("polls", polls.map((p) => `${p}\n`).join(""));
   // A round's event step, with the real adapter: it puts back the run/ of the build run its change names, or fails.
   put("restore.mts", `import { makeLocalCi } from ${JSON.stringify(join(HERE, "factory/adapters/local-ci.ts"))};
@@ -32,6 +35,7 @@ runs="${runs}" first=$(ls "${runs}" 2>/dev/null | head -1)
 case "$*" in
   *poll.ts*) line=$(head -1 "${home}/polls"); sed -i '' 1d "${home}/polls"; eval "$line"; exit 0 ;;
   *record.json*) exec "${process.execPath}" "$@" ;;
+  *pruneRuns*) shift 2; exec "${process.execPath}" --import "${TSX_IMPORT}" "$@" ;;
   *factory/steps/*) ;;
   *) exit 0 ;;
 esac
@@ -43,7 +47,7 @@ case "$name" in
   event) [ -z "$FACTORY_BUILD_PIPELINE_ID" ] || "${process.execPath}" --import "${TSX_IMPORT}" "${home}/restore.mts" || exit 1
     mkdir -p run/target; ${record(step("event"))} ;;
   precommit-gate) echo "$FACTORY_RUN_ID" >> run/target/work; ${record(step("event"), PUSHED)} ;;
-  decision) ${record(step("event"), PUSHED, step("decision"))} ;;
+  decision) ${record(step("event"), PUSHED, DECIDED)} ;;
 esac`;
   // The pause between two polls: it waits for the runs at work, or until one of them makes the file "poll", and ends the loop after the last poll.
   const sleep = `n=0; while ls "${root}"/slots/*/pid >/dev/null 2>&1 && ! rm "${home}/poll" 2>/dev/null && [ $n -lt 400 ]; do /bin/sleep 0.05; n=$((n + 1)); done
@@ -82,6 +86,18 @@ onMac.each([
 ])("a round that dies %s is no run to go on from", (_n, steps) => {
   const { saved, log } = loop(["echo 8", "echo 8:$first:5", "echo 9"], { steps, nth: 2 });
   expect(saved.map((s) => s.ok), log).toEqual([true, false, true]);
+}, 120_000);
+
+// The step fails, so local-run.sh ends there. Ticket 9 runs next, and the end of its run deletes the saved runs no ticket can continue from.
+onMac.each([
+  ["in the gate step", "precommit-gate", 'echo "$FACTORY_RUN_ID" >> run/target/work; '],
+  ["in the risk check", "risk-check", ""],
+])("a round goes on with what the round before it pushed, when that round blocked %s after its push", (_n, at, work) => {
+  const blocks = `${work}echo "$FACTORY_RUN_ID" > "$HOME/blocked"; ${record(step("event"), PUSHED, DECIDED, step("event"), PUSHED, step("blocked", { reason: "x" }))}; exit 1`;
+  const { saved, log } = loop(["echo 8", "echo 8:$first:5", "echo 9", 'echo "8:$(cat "$HOME/blocked"):5"'], { steps: { [at]: blocks }, nth: 2 });
+  const last = saved.at(-1)!;
+  expect(last.work, log).toEqual([expect.any(String), expect.any(String), last.run]);
+  expect(last.ok).toBe(true);
 }, 120_000);
 
 onMac("a saved run that was deleted does not come back from the slot it ran in", () => {

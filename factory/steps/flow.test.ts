@@ -3245,19 +3245,24 @@ test.each(["event", "triage", "prepare-patch"] as const)("a new run over an olde
 const diskFull = () => Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
 // Runs the queued build to its end. A step that throws ends it, as it ends local-run.sh.
 const runBuild = (w: ReturnType<typeof fakeWorld>) => drain(w, "build").catch(() => {}).then(minute);
-const BLOCKS: [string, WorldOptions, (w: ReturnType<typeof fakeWorld>) => void][] = [
-  ["its event step on a full disk", {}, (w) => void (w.ci.restoreRun = async () => { throw diskFull(); })],
-  ["its code review", { reviews: [[], ...Array.from({ length: 6 }, () => [B])] }, () => {}],
+// The last value: the run the next round starts from. The round is run 3, and the change names it once it pushed.
+const BLOCKS: [string, WorldOptions, (w: ReturnType<typeof fakeWorld>) => void, string][] = [
+  ["its event step on a full disk", {}, (w) => void (w.ci.restoreRun = async () => { throw diskFull(); }), "2"],
+  ["its code review", { reviews: [[], ...Array.from({ length: 6 }, () => [B])] }, () => {}, "2"],
+  ["its gate step, after its push", {}, (w) => void (w.tracker.mark = async (ref, m) => { if (m === "checked") throw new Error("Setting the label failed with status 403"); }), "3"],
+  ["its risk check, after its push", {}, (w) => void (w.host.checks = async () => { throw new Error("Reading the checks of change 5 failed with status 403"); }), "3"],
 ];
 // Change 5 of run 2 waited for a person, and the round for the first request blocked.
 async function blockedRound([, o, breaks]: (typeof BLOCKS)[number]) {
   const w = await waitingWorld(o);
-  const restoreRun = w.ci.restoreRun;
+  const { restoreRun } = w.ci, { checks } = w.host, { mark } = w.tracker;
   ask(w);
   await pollRequests(w.ctx);
   breaks(w);
   await runBuild(w);
-  w.ci.restoreRun = restoreRun; // the disk has room again
+  Object.assign(w.ci, { restoreRun }); // the disk has room again, and the host answers
+  Object.assign(w.host, { checks });
+  Object.assign(w.tracker, { mark });
   expect(w.states).toEqual(["blocked"]);
   return w;
 }
@@ -3265,9 +3270,11 @@ test.each(BLOCKS)("after a request round blocks in %s, a new request on the chan
   const w = await blockedRound(block);
   ask(w, "@factory and rename the prop");
   await localPoll(w); // the change waits for a person again
-  expect(await localPoll(w)).toBe("8:2:5");
+  expect(await localPoll(w)).toBe(`8:${block[3]}:5`);
   await pollRequests(w.ctx);
   await runBuild(w);
+  expect(w.workItemComments.join()).not.toContain("Round not started");
+  expect(w.restored.at(-1)).toBe(block[3]);
   expect(w.record.requestRounds!.at(-1)!.requests.map((r) => r.body)).toEqual(["@factory add a screenshot", "@factory and rename the prop"]);
 });
 // The request of the round that blocked is still unread. Started again with no word from a person, the round would block again every minute.

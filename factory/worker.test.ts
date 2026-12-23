@@ -12,15 +12,18 @@ const tmp = () => mkdtempSync(join(tmpdir(), "worker-"));
 const base = { GL_TOKEN: "glpat-x", FACTORY_DASHBOARD_TOKEN: "dash", TENSORX_API_KEY: "tx" };
 
 // A fake docker: `start -a` ends each step with codes[step] (0 by default). Copying run/ out makes out/run;
-// decision's queue copy leaves a finish request, as decision's start() would.
-function fakeDocker(codes: Record<string, number> = {}) {
+// decision's queue copy leaves a finish request, as decision's start() would. record: the run/record.json the steps leave.
+function fakeDocker(codes: Record<string, number> = {}, record?: object) {
   const calls: string[][] = [];
   const envs: (Record<string, string> | undefined)[] = [];
   const exec: Exec = async (_cmd, args, env) => {
     calls.push(args);
     envs.push(env);
     if (args[0] === "start") return { code: codes[args[2].split("-").slice(2).join("-")] ?? 0, out: "" };
-    if (args[0] === "cp" && args[1].endsWith(`:${FACTORY_ROOT}/run`)) mkdirSync(join(args[2], "run"), { recursive: true });
+    if (args[0] === "cp" && args[1].endsWith(`:${FACTORY_ROOT}/run`)) {
+      mkdirSync(join(args[2], "run"), { recursive: true });
+      if (record) writeFileSync(join(args[2], "run", "record.json"), JSON.stringify(record));
+    }
     if (args[0] === "cp" && args[1].includes("-decision:")) writeFileSync(join(args[2], "1-a.json"), JSON.stringify({ kind: "finish", target: "gitlab_sample", ticket: "8", buildRun: "7" }));
     return { code: 0, out: "" };
   };
@@ -51,6 +54,22 @@ test("a failed step ends the run, and a run whose decision did not pass gets no 
   await run(d, runs, tmp());
   expect(d.started()).toEqual(["event", "triage", "prepare-patch", "code-review"]);
   expect(existsSync(join(runs, "7", "ok"))).toBe(false);
+});
+
+// What a run did up to its first decision, the start of a round on its change, and the round's push and block.
+const PUSHED = { step: "precommit-gate", data: { passed: true, change: "5" } };
+const FIRST = [{ step: "event" }, PUSHED, { step: "decision", data: { kind: "needs_approval", reasons: [] } }];
+const BLOCKED = { step: "blocked", data: { reason: "x" } };
+
+test("a round that blocks after its push is saved as a run to go on from, in place of the one before it; one that blocks before it is not", async () => {
+  const runs = tmp();
+  const round = (steps: object[]) => fakeDocker({ "risk-check": 1 }, { workItem: "g/r#8", steps: [...FIRST, { step: "event" }, ...steps, BLOCKED] });
+  savedRun(runs, "2", "g/r#8", true);
+  await run(round([]), runs, tmp());
+  expect(readdirSync(runs)).toEqual(["2"]);
+  await run(round([PUSHED]), runs, tmp());
+  expect(readdirSync(runs)).toEqual(["7"]);
+  expect(existsSync(join(runs, "7", "ok"))).toBe(true);
 });
 
 test("a finish run mounts its build run read-only, and only one the worker marked ok", async () => {
@@ -283,6 +302,21 @@ test("dropBlockedRuns keeps the newest build run a round can start from when a r
   expect(pruneRuns(runs, queue, new Date(), ["5"])).toEqual(["5"]); // the caller's own run too, as for any block
   blocked("6", { ...decided, data: { kind: "auto" } }, { step: "apply", data: { sha: "landed1" } });
   expect(dropBlockedRuns(runs, queue).sort()).toEqual(["2", "6"]);
+});
+
+// A round that blocked after its push: the change names that round, so the next one starts from its copy, and never from the run before it.
+test("dropBlockedRuns keeps a round that blocked after its push, also when the round after it blocks before its own push", () => {
+  const runs = tmp(), queue = tmp();
+  const round = (id: string, ok: boolean, ...steps: object[]) => {
+    savedRun(runs, id, "g/r#58", ok);
+    writeFileSync(join(runs, id, "run", "record.json"), JSON.stringify({ workItem: "g/r#58", steps: [...FIRST, ...steps, BLOCKED] }));
+  };
+  savedRun(runs, "2", "g/r#58", true);
+  round("3", true, { step: "event" }, PUSHED);
+  expect(pruneRuns(runs, queue)).toEqual(["2"]);
+  round("4", true, { step: "event" }, PUSHED, BLOCKED, { step: "event" }); // the worker marks it ok too
+  expect(pruneRuns(runs, queue)).toEqual(["4"]);
+  expect(readdirSync(runs)).toEqual(["3"]);
 });
 
 test("dropRunsOf deletes every saved run of the work items it gets, except one a queued run names", () => {
