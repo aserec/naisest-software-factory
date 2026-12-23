@@ -15,6 +15,7 @@ vi.mock("./poller", async (load) => {
 import { BOT, fakeCtx, fakeWorld, noteIn } from "./test-helpers";
 import { HttpError } from "../errors";
 import { fakeDashboard } from "../fakes";
+import { newRecord } from "../record";
 import { SWITCHES, type SwitchName } from "../run-events";
 
 const on = (o: Partial<Record<SwitchName, boolean>>) => ({ ...(Object.fromEntries(SWITCHES.map((n) => [n, true])) as Record<SwitchName, boolean>), ...o });
@@ -477,6 +478,7 @@ test("the --list poll lists the finish run of a change a person merged, for loca
   try {
     const w = fakeWorld({ state: "needs_approval" });
     w.openChange();
+    w.ci.save("41", newRecord());
     w.host.mergeByPerson("5", "2026-10-01T00:00:00Z");
     await main(w.ctx);
     expect(log.mock.calls.map((c) => c[0]).at(-1)).toBe("finish:8:41:5:1");
@@ -492,6 +494,7 @@ test("the --list poll lists the finish run of a change a person merged, for loca
 test("a change a person merged by hand starts the finish run, once the webhook had its time", async () => {
   const w = fakeWorld({ state: "needs_approval" });
   w.openChange();
+  w.ci.save("41", newRecord());
   w.host.mergeByPerson("5", new Date().toISOString());
   expect(await finishMerged(w.ctx)).toEqual([]); // just merged: the webhook's turn
   w.host.mergeByPerson("5", "2026-10-01T00:00:00Z");
@@ -499,6 +502,15 @@ test("a change a person merged by hand starts the finish run, once the webhook h
   expect(w.ci.started).toEqual([{ kind: "finish", ticket: "8", change: "5", buildRun: "41", skipApply: true }]);
   expect(w.states).toEqual(["running"]);
   expect(await finishMerged(w.ctx)).toEqual([]); // running now: no second start
+});
+// The finish run reads the record again and waits for it, so its result comment keeps the run's cost and rounds.
+test("a saved run the poller cannot read right now still goes to the finish run", async () => {
+  const w = fakeWorld({ state: "needs_approval" });
+  w.openChange();
+  w.host.mergeByPerson("5", "2026-10-01T00:00:00Z");
+  w.ci.buildRecord = async () => { throw new Error("GitLab GET failed with status 502"); };
+  await finishMerged(w.ctx);
+  expect(w.ci.started).toMatchObject([{ kind: "finish", buildRun: "41" }]);
 });
 // R41: the comment first, so a lost comment never leaves a stopped ticket whose newest note is an older stop.
 test("a cancelled stop posts its comment before it sets the ticket stopped", async () => {

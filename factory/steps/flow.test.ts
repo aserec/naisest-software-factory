@@ -41,6 +41,7 @@ import * as riskCheckStep from "./risk-check";
 import * as event from "./event";
 import * as resultSaved from "./result-saved";
 import * as triage from "./triage";
+import * as verify from "./verify";
 import { BOT, B, noteIn, cursorOf, PNG, TEST_PROOF, VISUAL_PROOF, fakeWorld, type WorldOptions, mrEvent, runBuildJobs, runBuildPipeline, runFinishPipeline, drain, COMMIT } from "./test-helpers";
 import { PROOF_FILE } from "../proof";
 import { resumeWaiting } from "./resume-waiting";
@@ -3476,6 +3477,72 @@ test("a blocked ticket that a person set ready after the merge starts a new run 
   w.tracker.list = async (s) => (s === "blocked" ? [t] : []);
   expect(await mergeByHand(w)).toEqual([]);
   expect(w.states).toEqual(["ready"]);
+});
+
+// The queued finish run runs these steps and dies: the Mac went off, or a person stopped the factory.
+async function finishRunDies(w: ReturnType<typeof fakeWorld>, steps: readonly ("apply" | "verify")[]) {
+  const q = w.ci.queue.shift()!;
+  w.ci.vars = { skipApply: !!q.skipApply, runUrl: "", run: q.run, ticket: q.ticket, change: q.change, buildRun: q.buildRun };
+  const dir = tmp();
+  for (const name of steps) await runStep(name, { apply, verify }[name].run, { dir, make: () => w.ctx });
+  minute();
+  expect(w.states).toEqual(["running"]);
+}
+// One poll of local-factory.sh, and the finish run it prints, to its end. Returns what the poll printed.
+async function pollAndFinish(w: ReturnType<typeof fakeWorld>) {
+  const entry = await localPoll(w);
+  const [kind, ticket, buildRun, change, skipApply] = entry.split(":");
+  if (kind !== "finish") return entry;
+  await w.ci.start({ kind, ticket, change, ...(buildRun ? { buildRun } : {}), skipApply: skipApply === "1" });
+  await drain(w, "finish");
+  return entry;
+}
+test.each([
+  ["before its first step", waitingWorld, [], "finish:8:2:5:1"],
+  ["after apply", waitingWorld, ["apply"], "finish:8:2:5:1"],
+  ["after verify", waitingWorld, ["apply", "verify"], "finish:8:2:5:1"],
+  // That run blocked after its push, so its copy is kept (keep_pushed in local-factory.sh). A ticket with no copy has its own test below.
+  ["and the ticket had blocked before a person merged its change", blockedFirstRun, ["apply"], "finish:8:2:5:1"],
+] as const)("a finish run that dies %s starts again at the next poll, and its ticket is done and closed", async (_n, world, steps, entry) => {
+  const w = await world();
+  w.host.mergeByPerson("5", new Date().toISOString());
+  for (let i = 0; i < 3; i++) minute();
+  expect(await finishMerged(w.ctx)).toEqual(["8"]);
+  await finishRunDies(w, steps);
+  expect(await pollAndFinish(w)).toBe(entry);
+  expect([w.states, w.closed]).toEqual([["done"], true]);
+});
+test("a finish run that dies after it merged the change itself starts again at a later poll, and its ticket is done and closed", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  minute();
+  await finishRunDies(w, ["apply"]);
+  w.tracker.tickets.get("8")!.open = true; // the change merged into a branch that is not the default one
+  minute();
+  expect(await pollAndFinish(w)).toBe("finish:8:2:5:1");
+  expect([w.states, w.closed]).toEqual([["done"], true]);
+});
+// The run it lost is a new run, which a person asked for after that merge.
+test.each(["event", "triage", "prepare-patch"] as const)("a new run of a ticket opened again that dies after %s starts from the start, though an older run's change merged", async (last) => {
+  const w = await waitingWorld();
+  w.host.mergeByPerson("5", new Date().toISOString());
+  minute();
+  w.tracker.tickets.get("8")!.state = "ready";
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await dieAfter(w, last);
+  expect(await localPoll(w)).toBe("8");
+});
+// KEEP_RUNS_DAYS: a person may merge a change weeks after the factory asked for it.
+test("a ticket whose saved run was deleted while it waited for a person is done and closed once a person merges its change", async () => {
+  const w = await waitingWorld();
+  w.ci.runs.clear();
+  w.host.mergeByPerson("5", new Date().toISOString());
+  for (let i = 0; i < 3; i++) minute();
+  expect(await pollAndFinish(w)).toBe("finish:8::5:1");
+  expect([w.states, w.closed]).toEqual([["done"], true]);
 });
 
 // The end of a round: a ticket that would merge alone still goes back to the person who asked.
