@@ -290,7 +290,7 @@ export function nextId(runsDir = RUNS_DIR): string {
 }
 
 // How long a ticket's last saved runs stay. Past it, a request on an old change or a resume finds no saved run,
-// says so on the ticket, and factory_ready starts the ticket again.
+// says so on the ticket, and factory_ready starts the ticket again. A person's merge still closes the ticket (finishMerged in steps/poller.ts).
 export const KEEP_RUNS_DAYS = 5;
 
 // The runs a queued run names: it reads them when it starts.
