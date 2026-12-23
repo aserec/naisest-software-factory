@@ -4,7 +4,7 @@ import { emitFor, runIds } from "../emit";
 import { commandIn, conversation, md } from "../conversation";
 import { errText, isNotFound } from "../errors";
 import { SWITCHES, type ControlRequest } from "../run-events";
-import type { FactoryState, SwitchName, Ticket, TicketRef } from "../seams";
+import { NotFactoryRunError, type FactoryState, type SwitchName, type Ticket, type TicketRef } from "../seams";
 import { controls, type StepContext } from "./context";
 import { buildRunOf } from "./change-text";
 import { waitAgain } from "./requests";
@@ -71,9 +71,11 @@ export async function finishMerged(ctx: StepContext): Promise<TicketRef[]> {
       if (!found?.merged) continue;
       const change = await ctx.codeHost.change(found.ref);
       if (change.mergedAt && Date.now() - Date.parse(change.mergedAt) < MERGE_GRACE_MS) continue;
-      if (state === "blocked" && !(await mergedSinceBlock(ctx, ref, change.mergedAt))) continue;
+      // A block after the merge is the finish run's own, which would start again every minute, or a newer run's that blocked before its push,
+      // when the newest change is still an older run's.
+      if (state === "blocked" && !(await mergedSince(ctx, ref, "blocked", change.mergedAt))) continue;
       // A block deletes the ticket's saved runs (dropBlockedRuns), so the finish run of a blocked ticket goes without a build run (apply.ts).
-      const buildRun = state === "blocked" ? undefined : buildRunOf(change.body);
+      const buildRun = state === "blocked" ? undefined : await savedRunOf(ctx, change.body);
       await ctx.tracker.setState(ref, "running"); // as the event step does: the next poll must not start it again
       try {
         await ctx.ci.start({ kind: "finish", ticket: ref, change: found.ref, ...(buildRun ? { buildRun } : {}), skipApply: true });
@@ -88,11 +90,17 @@ export async function finishMerged(ctx: StepContext): Promise<TicketRef[]> {
   }
   return started;
 }
-// Did a person merge the change after the ticket blocked? A block after the merge is the finish run's own, which would start again every
-// minute, or a newer run's that blocked before its push, when the newest change is still an older run's.
-async function mergedSinceBlock(ctx: StepContext, ref: TicketRef, mergedAt?: string): Promise<boolean> {
-  const blocked = await conversation(ctx).newest(ref, "blocked");
-  return !!blocked && !!mergedAt && Date.parse(mergedAt) > Date.parse(blocked.at);
+// Did the change merge after the factory's newest note of this kind on the ticket?
+async function mergedSince(ctx: StepContext, ref: TicketRef, kind: "blocked" | "triaged", mergedAt?: string): Promise<boolean> {
+  const note = await conversation(ctx).newest(ref, kind);
+  return !!note && !!mergedAt && Date.parse(mergedAt) > Date.parse(note.at);
+}
+// The build run a change names, unless its saved copy is gone (KEEP_RUNS_DAYS in worker.ts): the finish run then goes without one, as after a
+// block. Any other failed read keeps the run: the finish run reads the record again, and blocks if it still cannot.
+async function savedRunOf(ctx: StepContext, body: string): Promise<string | undefined> {
+  const run = buildRunOf(body);
+  if (!run) return undefined;
+  return ctx.ci.buildRecord(run).then(() => run, (e) => (e instanceof NotFactoryRunError ? undefined : run));
 }
 
 // The poller: a run a dashboard switch stopped goes on once that switch is on again, in the same kind of pipeline it stopped in.
@@ -167,7 +175,8 @@ export async function finishCancelledStops(ctx: StepContext, idle = false, alive
 
 // The poller, between local-factory.sh's runs only: no run is alive there, so a running ticket lost its run when the
 // loop stopped (a stop, a restart, a reboot) or its event step lost the network. A round or a finish run leaves its open change to a person
-// again, and pollRequests starts the round once more: a new run would push over a change a person may have approved.
+// again, and pollRequests starts the round once more: a new run would push over a change a person may have approved. When the change has merged
+// since the ticket's triage, only the finish run is left: the ticket waits for a person again too, and finishMerged starts that run in this same poll.
 // Any other run starts again as a new run for the person who set it ready, as a
 // dashboard Restart would. A ready no trusted person set cannot start: that ticket is blocked for a person to look at.
 // `alive`: tickets local-factory.sh still runs, so their run is not dead.
@@ -178,6 +187,11 @@ export async function restartDeadRuns(ctx: StepContext, alive: TicketRef[] = [])
     try {
       const conv = conversation(ctx);
       // No triaged mark: the event step of a new run took it off, and the newest triage comment is still the run's before.
+      const change = t.marks.includes("triaged") ? await ctx.codeHost.changeOfTicket(t.ref) : undefined;
+      if (change?.merged && (await mergedSince(ctx, t.ref, "triaged", (await ctx.codeHost.change(change.ref)).mergedAt))) {
+        await ctx.tracker.setState(t.ref, "needs_approval");
+        continue;
+      }
       const left = await conv.deadRun(t.ref);
       if (left.decided && t.marks.includes("triaged")) {
         await waitAgain(ctx, t.ref, left.cursor);
