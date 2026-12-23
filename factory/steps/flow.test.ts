@@ -3119,6 +3119,36 @@ test("a paused run whose resume loses the network, and then finds no free slot, 
   other.state = "done";
   expect(await localPoll(w)).toBe("8:1");
 });
+// The dashboard's Resume, or the factory on another machine, can start the ticket while an event step waits for the network. One run per ticket: two
+// would push over the same branch.
+test("a new run that waited for the network does not start when another run took its ticket meanwhile", async () => {
+  const w = fakeWorld({ jev1: { risk: "medium" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  loseNetwork(w, ["tracker", "openBlockers"]);
+  w.ctx.sleep = async () => void (w.tracker.tickets.get("8")!.state = "running");
+  await drain(w, "build");
+  expect(w.claudeRuns).toHaveLength(0);
+});
+test("a paused run that waited for the network does not resume when another run took its ticket meanwhile", async () => {
+  const w = await resumeWorld({}, await runBuildJobs(fakeWorld({ prepare: "limit" })));
+  loseNetwork(w, ["ci", "restoreRun"]);
+  w.ctx.sleep = async () => void (w.tracker.tickets.get("8")!.state = "running");
+  await drain(w, "build");
+  expect(w.claudeRuns).toHaveLength(0);
+});
+test("a new run whose own start never reached the host does not start when another run took its ticket in a later wait", async () => {
+  const w = fakeWorld({ jev1: { risk: "medium" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  loseNetwork(w, ["tracker", "setState"]);
+  let waits = 0;
+  w.ctx.sleep = async () => {
+    if (++waits === 1) loseNetwork(w, ["tracker", "openBlockers"]); // the second try finds the ticket still ready, and loses the network before its own start
+    else w.tracker.tickets.get("8")!.state = "running";
+  };
+  await drain(w, "build");
+  expect(waits).toBe(2);
+  expect(w.claudeRuns).toHaveLength(0);
+});
 
 // local-factory.sh was stopped, or the Mac went off, with a run at work: its ticket says running and no run is alive.
 // Each step of the clock gives every comment a time of its own, as on the host.
@@ -3230,6 +3260,25 @@ test("a first run that dies after its push starts from the start, and its author
   expect(w.claudeRuns[before].prompt).toContain("@factory use the blue spinner");
   minute();
   expect(await localPoll(w)).toBe(""); // the new run did it: no round for it
+});
+test("a conflict round after such a run reads the ticket with that request in it, and does not count the ticket as edited", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "medium" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await dieAfter(w, "precommit-gate");
+  ask(w, "@factory use the blue spinner");
+  await localPoll(w);
+  minute();
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  minute();
+  w.host.changes.get("5")!.conflicts = true;
+  await pollRequests(w.ctx);
+  await dieAfter(w, "event");
+  expect(w.record.ticket!.description).toContain("@factory use the blue spinner");
+  expect(w.record.requestRounds).toMatchObject([{ conflicts: true }]);
+  expect(w.record.requestRounds![0].edited).toBeUndefined();
 });
 // A person set the ticket ready again, so they asked for a new run and not for the old change.
 test.each(["event", "triage", "prepare-patch"] as const)("a new run over an older change that dies after %s starts from the start", async (last) => {
