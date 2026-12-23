@@ -18,7 +18,7 @@ import { main as poll } from "./poll";
 import { pollRequests } from "./requests";
 import { parseFactoryFile } from "../config";
 import { closedOutcome } from "./run";
-import { handleRequests, resumeRelayed, resumeSwitchedOff } from "./poller";
+import { finishMerged, handleRequests, resumeRelayed, resumeSwitchedOff } from "./poller";
 import { makeContext } from "../compose";
 import { reviewerPrompt, type Finding } from "../agents";
 import { GITLAB_URL } from "../gitlab";
@@ -3407,6 +3407,75 @@ test("after a refused request on the change, a clean one starts a new run that d
   ask(w);
   expect(await localPoll(w)).toBe("8");
   expect(await nextRun(w)).toEqual(["@factory add a screenshot"]);
+});
+
+// A person merges change 5 by hand, and a poll comes once the webhook had its time. The ticket stays open: on the hosts the closing line only
+// closes it when the change merges into the default branch.
+async function mergeByHand(w: ReturnType<typeof fakeWorld>) {
+  w.host.mergeByPerson("5", new Date().toISOString());
+  for (let i = 0; i < 3; i++) minute();
+  const started = await finishMerged(w.ctx);
+  await drain(w, "finish");
+  minute();
+  return started;
+}
+test.each([
+  ["before the factory decided on its change", () => blockedFirstRun()],
+  ["in a round on its change", () => blockedRound(BLOCKS[1])],
+])("a ticket that blocked %s is done and closed once a person merges that change", async (_n, world) => {
+  const w = await world();
+  await mergeByHand(w);
+  expect([w.states, w.closed]).toEqual([["done"], true]);
+});
+test("the result comment after a person merged the change of a blocked ticket links the change and shows no numbers of a run it has no record of", async () => {
+  const w = await blockedFirstRun();
+  await mergeByHand(w);
+  expect(w.workItemComments.at(-1)).toBe(md("✅", "Done", "- **Merge request:** https://host.example/changes/5\n- **Merged by:** a person\n- **Run details:** none, the factory has no saved record of the run"));
+});
+test("the smoke test also runs after a person merged the change of a blocked ticket, and a failing one blocks the ticket again", async () => {
+  const w = await blockedFirstRun(undefined, { files: { ".factory.yml": "install: i\nlint: l\ntest: t\nbuild: b\nsmoke: pnpm test:smoke\n" } });
+  w.ctx.repo.run = async (cmd) => ({ ok: cmd !== "pnpm test:smoke", output: "smoke broke" });
+  await mergeByHand(w);
+  expect(w.states).toEqual(["blocked"]);
+  expect(w.workItemComments.at(-1)).toContain("smoke broke");
+});
+// Without this the poller would start the same finish run every minute, and each one would open a revert.
+test("a finish run that blocks after a person's merge does not start again", async () => {
+  const w = await blockedFirstRun(undefined, { mainPipeline: "failed" });
+  expect(await mergeByHand(w)).toEqual(["8"]);
+  expect(w.states).toEqual(["blocked"]);
+  expect(await finishMerged(w.ctx)).toEqual([]);
+});
+test("a ticket opened again whose new run blocks before its push stays blocked, though an older run's change merged", async () => {
+  const w = fakeWorld({ jev1: { injectionYes: 0.9 } });
+  w.openChange();
+  w.host.mergeByPerson("5", "2026-10-01T00:00:00Z");
+  await runBuildPipeline(w);
+  expect(w.states).toEqual(["blocked"]);
+  expect(await finishMerged(w.ctx)).toEqual([]);
+});
+test("a blocked ticket whose finish run cannot start stays blocked, and the next poll starts it", async () => {
+  const w = await blockedFirstRun();
+  const start = w.ci.start;
+  w.ci.start = async () => { throw new Error("status 502"); };
+  expect(await mergeByHand(w)).toEqual([]);
+  expect(w.states).toEqual(["blocked"]);
+  w.ci.start = start;
+  expect(await finishMerged(w.ctx)).toEqual(["8"]);
+});
+test("the finish run of a blocked ticket saves its record under that ticket, by which the saved runs of a closed ticket are deleted", async () => {
+  const w = await blockedFirstRun();
+  await mergeByHand(w);
+  expect(w.record.workItem).toBe("acme/web/gitlab_sample#8");
+});
+// With labels a ticket can say blocked and ready at once: a tracker lists it as blocked, and its state is ready.
+test("a blocked ticket that a person set ready after the merge starts a new run and no finish run", async () => {
+  const w = await blockedFirstRun();
+  const t = w.tracker.tickets.get("8")!;
+  t.state = "ready";
+  w.tracker.list = async (s) => (s === "blocked" ? [t] : []);
+  expect(await mergeByHand(w)).toEqual([]);
+  expect(w.states).toEqual(["ready"]);
 });
 
 // The end of a round: a ticket that would merge alone still goes back to the person who asked.
