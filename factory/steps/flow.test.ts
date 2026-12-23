@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 // factory/fixtures/targets/gitlab_sample.yml keeps its placeholder approver until go-live, and loadTarget refuses it.
 // makeContext loads the real file, so these tests fill in an approver.
 vi.mock("../config", async (importOriginal) => {
@@ -14,6 +14,7 @@ import type { HarnessJob, HarnessResult } from "../seams";
 import { previewLine } from "./prepare-patch";
 import * as preparePatchStep from "./prepare-patch";
 import { conversation, md, noteText } from "../conversation";
+import { main as poll } from "./poll";
 import { pollRequests } from "./requests";
 import { parseFactoryFile } from "../config";
 import { closedOutcome } from "./run";
@@ -2995,6 +2996,231 @@ test("a request round whose open change is not the record's change replies, keep
   expect(w.restored).toEqual([]);
   expect(w.record.steps.at(-1)).toMatchObject({ step: "event", data: { start: false, reason: "change-mismatch" } });
   expect((await conversation(w.ctx).requests("8")).requests).toEqual([]);
+});
+
+// The network drops while a round's event step runs. The change was reviewed, so whatever call failed, the next polls start the same
+// round on it again, with every request, and never the ticket from the start.
+type Call = [object: "tracker" | "host" | "ci", method: string];
+const LOST = () => new TypeError("fetch failed");
+// Loses the network at the first call of `method`. done: the host did what the call asked, and only its answer was lost.
+// stays: from that call on every call to the tracker and the host fails, until the function it returns is called.
+function loseNetwork(w: ReturnType<typeof fakeWorld>, [object, method]: Call, o: { done?: boolean; stays?: boolean } = {}) {
+  type Calls = Record<string, (...a: unknown[]) => Promise<unknown>>;
+  const target = w[object] as unknown as Calls;
+  const real = target[method];
+  const undo: (() => void)[] = [];
+  target[method] = async (...a) => {
+    target[method] = real;
+    if (o.done) await real(...a);
+    if (o.stays) for (const all of [w.tracker, w.host] as unknown as Calls[]) for (const name of ["ticket", "comments", "comment", "setState", "change", "changeOfTicket", "changeComments"]) {
+      const was = all[name];
+      if (!was) continue;
+      all[name] = async () => { throw LOST(); };
+      undo.push(() => void (all[name] = was));
+    }
+    throw LOST();
+  };
+  return () => undo.forEach((u) => u());
+}
+// One poll of local-factory.sh: what it prints for the script to run, "ticket" for a new run and "ticket:build run:change" for a round.
+async function localPoll(w: ReturnType<typeof fakeWorld>): Promise<string> {
+  vi.stubEnv("FACTORY_SCHEDULE", "poll");
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const argv = process.argv;
+  process.argv = [...argv, "--list", "--finish"];
+  try {
+    await poll(w.ctx);
+    return log.mock.calls.map((c) => c[0]).join("\n");
+  } finally {
+    process.argv = argv;
+    log.mockRestore();
+    err.mockRestore();
+    vi.unstubAllEnvs();
+  }
+}
+const CUTS: [string, Call, Parameters<typeof loseNetwork>[2]?][] = [
+  ["reads the ticket", ["tracker", "ticket"]],
+  ["reads the change", ["host", "change"]],
+  ["restores the saved run", ["ci", "restoreRun"]],
+  ["clears a mark", ["tracker", "unmark"]],
+  ["sets the ticket running", ["tracker", "setState"]],
+  ["has set the ticket running and loses the answer", ["tracker", "setState"], { done: true }],
+  ["writes the note", ["tracker", "comment"]],
+  ["has written the note and loses the answer", ["tracker", "comment"], { done: true }],
+  ["sets the ticket running, and the network stays down until the step ends", ["tracker", "setState"], { stays: true }],
+  ["writes the note, and the network stays down until the step ends", ["tracker", "comment"], { stays: true }],
+];
+test.each(CUTS)("a request round that loses the network when it %s starts again as the same round", async (_n, call, o) => {
+  const { w } = await requestWorld();
+  w.ctx.sleep = async () => { throw new Error("a round does not hold its slot to wait for the network"); };
+  const back = loseNetwork(w, call, o);
+  await eventJob(w);
+  back();
+  if (!o?.stays) expect(w.states).toEqual(["needs_approval"]); // the step itself puts it back: only local-factory.sh's poll looks for dead runs
+  expect(await localPoll(w)).toBe("8:41:5");
+  expect(w.states).toEqual(["needs_approval"]);
+  await eventJob(w);
+  expect(w.states).toEqual(["running"]);
+  expect(w.restored.at(-1)).toBe("41");
+  expect(w.record.requestRounds!.map((r) => r.requests.map((x) => x.at))).toEqual([[T1, T2]]);
+});
+test.each(CUTS)("a conflict round that loses the network when it %s starts again as the same round", async (_n, call, o) => {
+  const { w } = await conflictWorld();
+  const back = loseNetwork(w, call, o);
+  await eventJob(w);
+  back();
+  expect(await localPoll(w)).toBe("8:41:5");
+  await eventJob(w);
+  expect(w.states).toEqual(["running"]);
+  expect(w.record.requestRounds).toMatchObject([{ requests: [], conflicts: true }]);
+});
+// The event step starts the run, so its ticket does not run yet: the next try must find it as the first one did.
+// With room for one run, a ticket that its own lost call set running must not count against itself.
+const STARTS: [string, Call, Parameters<typeof loseNetwork>[2]?][] = [
+  ["sets the ticket running", ["tracker", "setState"]],
+  ["has set the ticket running and loses the answer", ["tracker", "setState"], { done: true }],
+];
+test.each([["restores the saved run", ["ci", "restoreRun"]] as (typeof STARTS)[number], ...STARTS])("a paused run whose resume loses the network when it %s still goes on with its saved session", async (_n, call, o) => {
+  const first = await runBuildJobs(fakeWorld({ prepare: "limit" }));
+  expect(first.states).toEqual(["waiting"]);
+  const w = await resumeWorld({}, first);
+  w.ctx.target = { ...w.ctx.target, maxRuns: 1 };
+  loseNetwork(w, call, o);
+  await drain(w, "build");
+  expect(w.claudeRuns[0].resume).toBe("sess-limit");
+  expect(w.ci.queue).toMatchObject([{ kind: "finish", ticket: "8" }]);
+});
+test.each(STARTS)("a new run whose event step loses the network when it %s still starts", async (_n, call, o) => {
+  const w = fakeWorld({ jev1: { risk: "medium" } });
+  w.ctx.target = { ...w.ctx.target, maxRuns: 1 };
+  await w.ci.start({ kind: "build", ticket: "8" });
+  loseNetwork(w, call, o);
+  await drain(w, "build");
+  expect(w.states).toEqual(["needs_approval"]);
+});
+test("a paused run whose resume loses the network, and then finds no free slot, resumes at a later poll", async () => {
+  const w = await resumeWorld({}, await runBuildJobs(fakeWorld({ prepare: "limit" })));
+  w.ctx.target = { ...w.ctx.target, maxRuns: 1 };
+  await conversation(w.ctx).write("8", { kind: "waiting", run: "1" }); // the pause's own note
+  loseNetwork(w, ["ci", "restoreRun"]);
+  const other = w.tracker.tickets.get("9")!;
+  w.ctx.sleep = async () => void (other.state = "running"); // another run takes the slot during the wait
+  await drain(w, "build");
+  expect(w.states).toEqual(["waiting"]);
+  other.state = "done";
+  expect(await localPoll(w)).toBe("8:1");
+});
+
+// local-factory.sh was stopped, or the Mac went off, with a run at work: its ticket says running and no run is alive.
+// Each step of the clock gives every comment a time of its own, as on the host.
+const minute = () => void vi.setSystemTime(Date.now() + 60_000);
+const STEP = { event, triage, "prepare-patch": preparePatchStep, "code-review": codeReviewStep, "precommit-gate": precommitGateStep };
+// Runs the queued build up to the named step, and there it dies.
+async function dieAfter(w: ReturnType<typeof fakeWorld>, last: keyof typeof STEP) {
+  const q = w.ci.queue.shift()!;
+  w.ci.vars = { skipApply: false, runUrl: `https://ci.example/runs/${q.run}`, run: q.run, ticket: q.ticket, change: q.change, buildRun: q.buildRun };
+  const dir = tmp();
+  for (const name of Object.keys(STEP) as (keyof typeof STEP)[]) {
+    minute();
+    await runStep(name, STEP[name].run, { dir, make: () => w.ctx });
+    if (name === last) break;
+  }
+  minute();
+  expect(w.states).toEqual(["running"]);
+}
+// Ticket 8 after its first run: change 5 of run 2 waits for a person.
+async function waitingWorld(o: WorldOptions = {}) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "medium" }, ...o });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  expect(w.states).toEqual(["needs_approval"]);
+  minute();
+  return w;
+}
+const ask = (w: ReturnType<typeof fakeWorld>, body = "@factory add a screenshot") => (w.host.sayOnChange("5", "dev", body), minute());
+
+test.each(["event", "prepare-patch"] as const)("a request round that dies after %s waits for a person again, and its request starts the round once more", async (last) => {
+  const w = await waitingWorld();
+  ask(w);
+  await pollRequests(w.ctx);
+  await dieAfter(w, last);
+  expect(await localPoll(w)).toBe("8:2:5");
+  expect(w.states).toEqual(["needs_approval"]);
+  await pollRequests(w.ctx);
+  await drain(w, "build");
+  expect(w.record.requestRounds!.at(-1)!.requests.map((r) => r.body)).toEqual(["@factory add a screenshot"]);
+  minute();
+  expect(await localPoll(w)).toBe(""); // the round that ended answered it
+});
+test("a request round that dies after its push keeps the change, and never starts the ticket from the start", async () => {
+  const w = await waitingWorld();
+  ask(w);
+  await pollRequests(w.ctx);
+  await dieAfter(w, "precommit-gate");
+  expect(await localPoll(w)).toBe("8:3:5");
+  expect(w.states).toEqual(["needs_approval"]);
+});
+test("a conflict round that dies starts again, though the base branch did not move", async () => {
+  const w = await waitingWorld();
+  w.host.changes.get("5")!.conflicts = true;
+  await pollRequests(w.ctx);
+  await dieAfter(w, "event");
+  expect(await localPoll(w)).toBe("8:2:5");
+});
+test("a request the factory refused stays refused when a later round dies", async () => {
+  const jev1 = { risk: "medium" as const, injectionYes: 0.05 };
+  const w = await waitingWorld({ jev1 });
+  jev1.injectionYes = 0.9;
+  ask(w);
+  await pollRequests(w.ctx);
+  await drain(w, "build");
+  jev1.injectionYes = 0.05;
+  minute();
+  w.host.changes.get("5")!.conflicts = true;
+  await pollRequests(w.ctx);
+  await dieAfter(w, "event");
+  await localPoll(w);
+  expect((await conversation(w.ctx).requests("8")).requests).toEqual([]);
+});
+test("a finish run that dies before it merges leaves the reviewed change to a person", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  expect(w.ci.queue).toMatchObject([{ kind: "finish" }]);
+  minute();
+  expect(await localPoll(w)).toBe("");
+  expect(w.states).toEqual(["needs_approval"]);
+});
+// Nobody decided on the code of a first run that died, so the run starts again. A request on its change must reach the new run.
+test("a first run that dies after its push starts from the start, and its author reads the request a person wrote on the change", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "medium" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await dieAfter(w, "precommit-gate");
+  ask(w, "@factory use the blue spinner");
+  const before = w.claudeRuns.length;
+  expect(await localPoll(w)).toBe("8");
+  expect((await w.host.changeComments("5"))[0].body).toBe("@factory use the blue spinner"); // no reply that asks the person to write it again
+  minute();
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  expect(w.claudeRuns[before].prompt).toContain("@factory use the blue spinner");
+  minute();
+  expect(await localPoll(w)).toBe(""); // the new run did it: no round for it
+});
+// A person set the ticket ready again, so they asked for a new run and not for the old change.
+test.each(["event", "triage", "prepare-patch"] as const)("a new run over an older change that dies after %s starts from the start", async (last) => {
+  const w = await waitingWorld();
+  w.tracker.tickets.get("8")!.state = "ready";
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await dieAfter(w, last);
+  expect(await localPoll(w)).toBe("8");
 });
 
 // The end of a round: a ticket that would merge alone still goes back to the person who asked.

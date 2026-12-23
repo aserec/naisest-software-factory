@@ -69,6 +69,11 @@ const DUPLICATE_CLOSE_MARKER = "<!-- factory:dedupe -->";
 const DUPLICATE_QUESTION_MARKER = "<!-- factory:dedupe-question -->";
 // A conflict round started: the poller starts no other one until the base branch gets a commit after this note.
 const CONFLICT_MARKER = "<!-- factory:conflict-round -->";
+// A run on a change that waits for a person died, so what it took up is unread again: the requests by this note's cursor, the conflicts by this marker.
+const LOST_MARKER = "<!-- factory:round-lost -->";
+// The headings of the notes that start a round (requestRound in steps/requests.ts) and of the note that ends triage (steps/triage.ts).
+const ROUND_STARTED = /^### (?:🔁 New round|🔀 Conflict round)$/m;
+const TRIAGED = /^### 🔎 Triage$/m;
 // A step lost its connection and runStep tries it again in its own job. The hourly retry leaves such a work item alone.
 const NETWORK_WAIT_MARKER = "<!-- factory:network-wait -->";
 
@@ -84,7 +89,8 @@ export type Note =
   | { kind: "cursor"; text: string; at?: string } // the requests read up to `at`; without it, only the text
   | { kind: "duplicate_question"; text: string }
   | { kind: "duplicate_close"; text: string }
-  | { kind: "conflictRound"; text: string };
+  | { kind: "conflictRound"; text: string }
+  | { kind: "roundLost"; cursor: string }; // the change waits for a person again, with the requests after `cursor` unread
 
 // What a run paused at the usage limit or by the network waits for: the comment's title and text, and the dashboard's reason.
 export const waitingText = (network?: boolean) =>
@@ -120,6 +126,8 @@ export function noteText(n: Note): string {
       return `${n.text}\n\n${DUPLICATE_CLOSE_MARKER}`;
     case "conflictRound":
       return `${n.text}\n\n${CONFLICT_MARKER}`;
+    case "roundLost":
+      return md("🔄", "Waits for a person again", "The factory lost the run that worked on this change. The change stays open and waits for a person, as before that run. If a request or a conflict is still open, the factory starts another round for it.", hidden(`Requests read up to: ${n.cursor}`), LOST_MARKER);
   }
 }
 
@@ -136,6 +144,9 @@ interface Fields {
   duplicate_question: object;
   duplicate_close: object;
   conflictRound: object;
+  roundLost: object;
+  roundStarted: object;
+  triaged: object;
 }
 type Found = { [K in keyof Fields]: { kind: K; at: string } & Fields[K] }[keyof Fields];
 
@@ -165,10 +176,14 @@ const PARSE: { [K in keyof Fields]: (body: string) => Fields[K] | undefined } = 
   duplicate_question: (b) => (b.includes(DUPLICATE_QUESTION_MARKER) ? {} : undefined),
   duplicate_close: (b) => (b.includes(DUPLICATE_CLOSE_MARKER) ? {} : undefined),
   conflictRound: (b) => (b.includes(CONFLICT_MARKER) ? {} : undefined),
+  roundLost: (b) => (b.includes(LOST_MARKER) ? {} : undefined),
+  roundStarted: (b) => (ROUND_STARTED.test(b) ? {} : undefined),
+  triaged: (b) => (TRIAGED.test(b) ? {} : undefined),
 };
 // The kinds a read finds. A stopped read also finds a cancel note: the run cannot be resumed, only restarted.
 // A waiting read also finds a network wait: that run is still alive in its job.
-const READS = { blocked: ["blocked"], waiting: ["waiting", "networkWait"], stopped: ["cancelled", "stopped"], readyFor: ["readyFor"], cursor: ["cursor"], duplicate: ["duplicate_question", "duplicate_close"], conflictRound: ["conflictRound"] } as const;
+// A conflictRound read also finds a lost round: nothing has tried the conflicts since.
+const READS = { blocked: ["blocked"], waiting: ["waiting", "networkWait"], stopped: ["cancelled", "stopped"], readyFor: ["readyFor"], cursor: ["cursor"], duplicate: ["duplicate_question", "duplicate_close"], conflictRound: ["conflictRound", "roundLost"], roundStarted: ["roundStarted"], triaged: ["triaged"] } as const;
 export type ReadKind = keyof typeof READS;
 export type Read<K extends ReadKind> = Extract<Found, { kind: (typeof READS)[K][number] }>;
 
@@ -225,6 +240,9 @@ export interface Conversation {
   // forReply: the requests only get a reply, so with no cursor at all the factory's newest comment on the work item counts too.
   // It does not run the injection check: a caller that acts on a request must (requestRound and answerRequests do, the inbox does through `news`).
   requests(ref: TicketRef, forReply?: boolean): Promise<{ requests: Request[]; change?: { ref: ChangeRef; url: string } }>;
+  // What a run that died left behind. `decided`: the factory finished its work on the open change after the newest triage, so the run was a round
+  // or a finish run on that change, and not a new run. `cursor`: the requests read up to, without the ones a round took up and did not finish.
+  deadRun(ref: TicketRef): Promise<{ decided: boolean; cursor: string }>;
   // Every request on the work item, oldest first, whatever the cursor.
   itemRequests(ref: TicketRef): Promise<Comment[]>;
   // The requests on a change, in the list's order, that no answer or round has taken up: after the change's cursor and the work item's.
@@ -285,6 +303,20 @@ export function conversation(seams: { tracker: Tracker; codeHost: CodeHost; judg
       const on = (list: Comment[], where: Request["on"]) => people(list, { after: cursor, requestsOnly: true }).then((l) => l.map((x) => ({ author: x.author, body: x.body, at: x.at, on: where })));
       const requests = [...(await on(onItem, "work item")), ...(open ? await on(onChange, "change") : [])];
       return { requests: requests.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), ...(open ? { change: open } : {}) };
+    },
+    async deadRun(ref) {
+      const c = await codeHost.changeOfTicket(ref);
+      const onItem = await tracker.comments(ref);
+      const onChange = c ? await codeHost.changeComments(c.ref) : [];
+      // The factory comments on a change when it decides on it (decision.ts), and when a run blocks: after a block only a new run starts, with its own triage.
+      const decidedAt = newestByFactory(onChange);
+      const after = (at?: string, than?: string) => at !== undefined && than !== undefined && Date.parse(at) > Date.parse(than);
+      const triagedAt = newestNote(onItem, "triaged")?.at;
+      const decided = !!c?.open && decidedAt !== undefined && !after(triagedAt, decidedAt);
+      const round = newestNote(onItem, "roundStarted")?.at;
+      const unfinished = decided && after(round, decidedAt); // no comment on the change says that the round ended
+      const read = [...onItem, ...onChange].filter((x) => !unfinished || after(round, x.at));
+      return { decided, cursor: newestNote(read, "cursor")?.cursor ?? decidedAt ?? triagedAt ?? new Date().toISOString() };
     },
     async itemRequests(ref) {
       return oldestFirst(await people(await tracker.comments(ref), { requestsOnly: true }));

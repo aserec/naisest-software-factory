@@ -3,7 +3,7 @@ import { buildRunOf } from "./change-text";
 import { answerRequests, requestRound } from "./requests";
 import { ENDED, isMain, runStep, save, switchOn, type StepContext, type StepOutcome } from "./context";
 // The start rules sit in run.ts: run.ts cannot import this file, whose isMain line runs at load.
-import { activeRuns, decideStart, maxRuns, mayStart, readyActor, resume, resumeOnCommand, startRun } from "./run";
+import { activeRuns, decideStart, foundState, maxRuns, mayStart, readyActor, resume, resumeOnCommand, startRun } from "./run";
 
 // Caller side of decideStart's contract: CI runs this job in a resource_group, the state is read live,
 // and the running state is set before the job ends.
@@ -70,8 +70,8 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   e = { ...e, actor: ready.actor };
   const decision = decideStart(e, {
     actorTrusted: await mayStart(ctx, e.actor, t),
-    state: t.state,
-    runningInRepo: await activeRuns(ctx),
+    state: foundState(ctx, t),
+    runningInRepo: await activeRuns(ctx, [], e.ticket),
     maxRuns: maxRuns(ctx),
     openBlockers: (await ctx.tracker.openBlockers(e.ticket)).length,
     epic: t.epic,

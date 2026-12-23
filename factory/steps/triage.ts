@@ -21,7 +21,10 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const f = facts(ctx);
   if (f.resumeAt === "triage") return questions(ctx, need(f.row, "triage router row"), f.resumeSession("triage"));
   const ticket = await ctx.tracker.ticket(ref);
-  const state = buildTriageState(ticket.title, `${ticket.body}${await requestText(ctx, ticket)}`, ticket.tags);
+  // A run the factory started again builds the open change of the run before it anew, so it also reads the requests on that change no run took up.
+  const conv = conversation(ctx);
+  const onChange = (await conv.newest(ref, "readyFor")) ? (await conv.requests(ref)).requests.filter((r) => r.on === "change") : [];
+  const state = buildTriageState(ticket.title, `${ticket.body}${await requestText(ctx, ticket)}${asText(onChange)}`, ticket.tags);
   let answers: TriageAnswers;
   try {
     answers = await askTriage(ctx.judge, state);
@@ -74,8 +77,9 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
 // Triage checks them for injection with the description, and the agents read them as part of it.
 // ponytail: buildTriageState cuts the description at MAX_DESCRIPTION, so a long body hides the comments. Summarise them if that bites.
 export async function requestText(ctx: StepContext, ticket: Ticket): Promise<string> {
-  return (await conversation(ctx).itemRequests(ticket.ref)).map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
+  return asText(await conversation(ctx).itemRequests(ticket.ref));
 }
+const asText = (requests: { author: string; body: string }[]) => requests.map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
 
 // A work item a person wrote may repeat an open one. A sure duplicate is closed, a near one gets a question.
 // Undefined means go on. The factory's own earlier duplicate comment means the person already decided.

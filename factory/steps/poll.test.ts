@@ -1,10 +1,11 @@
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { main, pollReady } from "./poll";
 import { md, noteText } from "../conversation";
 import { dropClosedRuns, endClosedRuns, finishCancelledStops, finishMerged, handleReadyRequests, handleRequests, restartDeadRuns } from "./poller";
+import { pollRequests } from "./requests";
 import { resumeWaiting } from "./resume-waiting";
 // The real function, recorded: a --list poll must name the tickets that run now.
 vi.mock("./poller", async (load) => {
@@ -182,6 +183,26 @@ test("between local runs a ticket whose run died starts a new run for the person
   const note = ctx.world.tracker.posted.find((p) => p.ref === "r0")!.text;
   expect(noteIn(note, "readyFor")).toMatchObject({ person: "user-r0" });
   expect(dash.events.filter((e) => e.type === "run_end").map((e) => [e.run, e.data])).toEqual([["dead-run", { outcome: "restarted" }]]);
+});
+// 2026-12-23: the network dropped in the event step of a round on a reviewed change, and a new run pushed over that change.
+test("a ticket whose round died waits for a person again, and its unread request starts the round on the same change", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-23T08:00:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ state: "running" });
+  w.tracker.tickets.get("8")!.marks = ["triaged"];
+  w.openChange();
+  await w.tracker.comment("8", md("🔎", "Triage", "**Outcome:** `build`"));
+  w.host.sayOnChange("5", BOT, noteText({ kind: "cursor", text: "A person must merge this change.", at: "2026-12-23T08:00:00Z" }), "2026-12-23T09:00:00Z", true);
+  w.host.sayOnChange("5", "dev", "@factory add a screenshot", "2026-12-23T10:33:24Z");
+  vi.setSystemTime(Date.parse("2026-12-23T14:33:48Z"));
+  const dash = fakeDashboard();
+  dash.send({ id: "e1", run: "dead-run", target: "gitlab_sample", ticket: "8", at: new Date(Date.now() - 60_000).toISOString(), type: "run_start", data: {} } as never);
+  w.ctx.dashboard = dash;
+  expect(await restartDeadRuns(w.ctx)).toEqual([]);
+  expect(w.states).toEqual(["needs_approval"]);
+  expect(dash.events.slice(1).map((e) => [e.run, e.type, e.data])).toEqual([["dead-run", "label_change", { to: "needs_approval" }]]);
+  expect(await pollRequests(w.ctx)).toEqual(["8"]);
+  expect(w.ci.started).toEqual([{ kind: "build", ticket: "8", buildRun: "41", change: "5" }]);
 });
 test("a running ticket whose local run is still alive is not started again", async () => {
   const { ctx } = deadRunCtx();

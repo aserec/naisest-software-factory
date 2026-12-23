@@ -42,6 +42,7 @@ export interface StepContext {
   keep?: () => void; // writes the record in the run folder now, and not when the step ends (runStep sets it)
   step?: string; // the step now running, set by withStep
   job?: string; // the CI job, set by runStep; a block saves it, since a step can run inside another
+  found?: FactoryState; // the state the event step goes by, set by foundState (run.ts)
   stepEvent?: string; // the ID of its step_start event, the parent of what the step sends (withStep sets both)
   dashboardStop?: boolean; // the dashboard asked this run to stop (seen by the inbox)
   snapshot?: () => Promise<Controls>; // set by takeSnapshot: the dashboard's controls for this step or poll tick
@@ -299,15 +300,21 @@ function retryWait(e: unknown, name: string): { ms: number; title: string; why: 
   if (NETWORK.test(t)) return { ms: NETWORK_WAIT_MS, title: "Waiting for the network", why: `The \`${name}\` step lost its connection.` };
 }
 
+// Does this error pass by itself, so that the same call can work later?
+export const passes = (e: unknown): boolean => retryWait(e, "event") !== undefined;
+
 // Runs the step again after a network error, a GitHub rate limit or a Jev usage limit, up to NETWORK_TRIES more times. The ticket shows waiting meanwhile,
 // and the error blocks it after the last try.
+// The event step decides by the ticket's state and the loaded record, so its next try gets both as they were and the ticket only gets the comment.
 // ponytail: the job holds its slot for the whole wait; a worker that dies mid-wait leaves the ticket waiting for a person.
 async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepContext) => Promise<StepOutcome>): Promise<StepOutcome> {
+  const loaded = ctx.record;
+  let ref: TicketRef | undefined;
   for (let attempt = 1; ; attempt++) {
     try {
       return await run(ctx);
     } catch (e) {
-      const ref = ctx.ci.vars.ticket ?? facts(ctx).ticket;
+      ref ??= ctx.ci.vars.ticket ?? facts(ctx).ticket;
       const wait = retryWait(e, name);
       if (!ref || !wait) throw e;
       if (attempt > NETWORK_TRIES) throw e;
@@ -315,6 +322,12 @@ async function withNetworkRetry(ctx: StepContext, name: string, run: (ctx: StepC
       const text = md("⏳", wait.title, why, `\`\`\`\n${errText(e, 500)}\n\`\`\``);
       // The same outage can break these writes too: the wait and the next try still happen.
       const quiet = (p: Promise<void>) => p.catch((err) => console.error(`While waiting: ${errText(err)}`));
+      if (name === "event") {
+        await quiet(ctx.tracker.comment(ref, text)); // no networkWait note: the hourly retry would leave a paused run alone for good
+        await ctx.sleep(wait.ms);
+        ctx.record = loaded;
+        continue;
+      }
       await quiet(conversation(ctx).write(ref, { kind: "networkWait", text }));
       await quiet(ctx.tracker.setState(ref, "waiting", `${wait.title}. ${why}`, new Date(Date.now() + wait.ms).toISOString()));
       await ctx.sleep(wait.ms);
