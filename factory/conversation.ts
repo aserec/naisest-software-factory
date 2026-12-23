@@ -69,11 +69,12 @@ const DUPLICATE_CLOSE_MARKER = "<!-- factory:dedupe -->";
 const DUPLICATE_QUESTION_MARKER = "<!-- factory:dedupe-question -->";
 // A conflict round started: the poller starts no other one until the base branch gets a commit after this note.
 const CONFLICT_MARKER = "<!-- factory:conflict-round -->";
-// A run on a change that waits for a person died, so what it took up is unread again: the requests by this note's cursor, the conflicts by this marker.
+// A run on a change that waits for a person died or blocked, so what it took up is unread again: the requests by this note's cursor, the conflicts by this marker.
 const LOST_MARKER = "<!-- factory:round-lost -->";
-// The headings of the notes that start a round (requestRound in steps/requests.ts) and of the note that ends triage (steps/triage.ts).
+// The headings of the notes that start a round (requestRound in steps/requests.ts), of the note that ends triage (steps/triage.ts), and of a refusal (below).
 const ROUND_STARTED = /^### (?:🔁 New round|🔀 Conflict round)$/m;
 const TRIAGED = /^### 🔎 Triage$/m;
+const REFUSED = /^### ⚠️ Request not acted on$/m;
 // A step lost its connection and runStep tries it again in its own job. The hourly retry leaves such a work item alone.
 const NETWORK_WAIT_MARKER = "<!-- factory:network-wait -->";
 
@@ -127,7 +128,7 @@ export function noteText(n: Note): string {
     case "conflictRound":
       return `${n.text}\n\n${CONFLICT_MARKER}`;
     case "roundLost":
-      return md("🔄", "Waits for a person again", "The factory lost the run that worked on this change. The change stays open and waits for a person, as before that run. If a request or a conflict is still open, the factory starts another round for it.", hidden(`Requests read up to: ${n.cursor}`), LOST_MARKER);
+      return md("🔄", "Waits for a person again", "The run that worked on this change did not finish. The change stays open and waits for a person, as before that run. If a request or a conflict is still open, the factory starts another round for it.", hidden(`Requests read up to: ${n.cursor}`), LOST_MARKER);
   }
 }
 
@@ -147,6 +148,7 @@ interface Fields {
   roundLost: object;
   roundStarted: object;
   triaged: object;
+  refused: object;
 }
 type Found = { [K in keyof Fields]: { kind: K; at: string } & Fields[K] }[keyof Fields];
 
@@ -179,11 +181,12 @@ const PARSE: { [K in keyof Fields]: (body: string) => Fields[K] | undefined } = 
   roundLost: (b) => (b.includes(LOST_MARKER) ? {} : undefined),
   roundStarted: (b) => (ROUND_STARTED.test(b) ? {} : undefined),
   triaged: (b) => (TRIAGED.test(b) ? {} : undefined),
+  refused: (b) => (REFUSED.test(b) ? {} : undefined),
 };
 // The kinds a read finds. A stopped read also finds a cancel note: the run cannot be resumed, only restarted.
 // A waiting read also finds a network wait: that run is still alive in its job.
 // A conflictRound read also finds a lost round: nothing has tried the conflicts since.
-const READS = { blocked: ["blocked"], waiting: ["waiting", "networkWait"], stopped: ["cancelled", "stopped"], readyFor: ["readyFor"], cursor: ["cursor"], duplicate: ["duplicate_question", "duplicate_close"], conflictRound: ["conflictRound", "roundLost"], roundStarted: ["roundStarted"], triaged: ["triaged"] } as const;
+const READS = { blocked: ["blocked"], waiting: ["waiting", "networkWait"], stopped: ["cancelled", "stopped"], readyFor: ["readyFor"], cursor: ["cursor"], duplicate: ["duplicate_question", "duplicate_close"], conflictRound: ["conflictRound", "roundLost"], roundStarted: ["roundStarted"], triaged: ["triaged"], refused: ["refused"] } as const;
 export type ReadKind = keyof typeof READS;
 export type Read<K extends ReadKind> = Extract<Found, { kind: (typeof READS)[K][number] }>;
 
@@ -212,7 +215,6 @@ export const fingerprintMarker = (fp: string) => `<!-- factory:fingerprint ${fp}
 const WHAT: Partial<Record<FactoryState, string>> = {
   stopped: "Comment `@factory resume` to continue the run. The factory takes up this request once its change waits for a person.",
   waiting: "The run waits for the author agent's usage limit. The factory continues it within the hour and takes up this request once its change waits for a person.",
-  ready: "The run starts soon. Write the request again once the change waits for a person.",
   done: "This work is done. Open a new work item for more.",
 };
 
@@ -240,11 +242,14 @@ export interface Conversation {
   // forReply: the requests only get a reply, so with no cursor at all the factory's newest comment on the work item counts too.
   // It does not run the injection check: a caller that acts on a request must (requestRound and answerRequests do, the inbox does through `news`).
   requests(ref: TicketRef, forReply?: boolean): Promise<{ requests: Request[]; change?: { ref: ChangeRef; url: string } }>;
-  // What a run that died left behind. `decided`: the factory finished its work on the open change after the newest triage, so the run was a round
-  // or a finish run on that change, and not a new run. `cursor`: the requests read up to, without the ones a round took up and did not finish.
+  // What a run that died or blocked left behind. `decided`: the factory finished its work on the open change after the newest triage, so the run was
+  // a round or a finish run on that change, and not a new run. `cursor`: the requests read up to, without the ones a round took up and did not finish.
   deadRun(ref: TicketRef): Promise<{ decided: boolean; cursor: string }>;
   // Every request on the work item, oldest first, whatever the cursor.
   itemRequests(ref: TicketRef): Promise<Comment[]>;
+  // Every request on the work item's open change, oldest first, whatever the cursor: a new run builds that change again from the start, also what an
+  // earlier run did for a request. A request the judge refused stays out, so it does not block the run for the requests after it.
+  changeRequests(ref: TicketRef): Promise<Comment[]>;
   // The requests on a change, in the list's order, that no answer or round has taken up: after the change's cursor and the work item's.
   unanswered(change: ChangeRef, ref: TicketRef, since: string): Promise<Comment[]>;
   // What the running agent gets: comments of trusted people on the work item and its change after `since`, oldest first.
@@ -308,8 +313,8 @@ export function conversation(seams: { tracker: Tracker; codeHost: CodeHost; judg
       const c = await codeHost.changeOfTicket(ref);
       const onItem = await tracker.comments(ref);
       const onChange = c ? await codeHost.changeComments(c.ref) : [];
-      // The factory comments on a change when it decides on it (decision.ts), and when a run blocks: after a block only a new run starts, with its own triage.
-      const decidedAt = newestByFactory(onChange);
+      // The factory comments on a change when it decides on it (decision.ts). It also does when a run blocks, and that says nothing about the change.
+      const decidedAt = newestByFactory(onChange.filter((x) => !PARSE.blocked(x.body)));
       const after = (at?: string, than?: string) => at !== undefined && than !== undefined && Date.parse(at) > Date.parse(than);
       const triagedAt = newestNote(onItem, "triaged")?.at;
       const decided = !!c?.open && decidedAt !== undefined && !after(triagedAt, decidedAt);
@@ -320,6 +325,17 @@ export function conversation(seams: { tracker: Tracker; codeHost: CodeHost; judg
     },
     async itemRequests(ref) {
       return oldestFirst(await people(await tracker.comments(ref), { requestsOnly: true }));
+    },
+    async changeRequests(ref) {
+      const c = await codeHost.changeOfTicket(ref);
+      if (!c?.open) return [];
+      const refusedAt = newestNote(await tracker.comments(ref), "refused")?.at;
+      const out: Comment[] = [];
+      for (const x of oldestFirst(await people(await codeHost.changeComments(c.ref), { requestsOnly: true }))) {
+        const answered = refusedAt !== undefined && Date.parse(x.at) <= Date.parse(refusedAt); // a flagged one with no refusal stays in: triage blocks, and the person hears why
+        if (!answered || !(await isInjection(x))) out.push(x);
+      }
+      return out;
     },
     async unanswered(change, ref, since) {
       const onChange = await codeHost.changeComments(change, since);

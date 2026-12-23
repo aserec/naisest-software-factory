@@ -6,8 +6,8 @@ import { JEV_BUSY } from "../jev";
 import { need } from "../record";
 import { pickModels } from "../router";
 import { checkModelPicks } from "../model-picks";
-import type { Ticket } from "../seams";
-import { INJECTION_LIMIT, askTriage, buildTriageState, decideTriage, type TriageAnswers } from "../triage";
+import type { Comment, Ticket } from "../seams";
+import { INJECTION_LIMIT, MAX_DESCRIPTION, askTriage, buildTriageState, decideTriage, type TriageAnswers } from "../triage";
 import type { RouterRow } from "../types";
 import { localPath, localSection } from "../local-instructions";
 import { conversation, md } from "../conversation";
@@ -21,10 +21,9 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   const f = facts(ctx);
   if (f.resumeAt === "triage") return questions(ctx, need(f.row, "triage router row"), f.resumeSession("triage"));
   const ticket = await ctx.tracker.ticket(ref);
-  // A run the factory started again builds the open change of the run before it anew, so it also reads the requests on that change no run took up.
+  // The run builds the open change of an earlier run again, so it also reads the requests on that change.
   const conv = conversation(ctx);
-  const onChange = (await conv.newest(ref, "readyFor")) ? (await conv.requests(ref)).requests.filter((r) => r.on === "change") : [];
-  const state = buildTriageState(ticket.title, `${ticket.body}${await requestText(ctx, ticket)}${asText(onChange)}`, ticket.tags);
+  const state = buildTriageState(ticket.title, withRequests(ticket, [...(await conv.itemRequests(ref)), ...(await conv.changeRequests(ref))]), ticket.tags);
   let answers: TriageAnswers;
   try {
     answers = await askTriage(ctx.judge, state);
@@ -73,13 +72,14 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   return questions(ctx, row);
 }
 
-// Trusted people's `@factory` comments on the work item, oldest first, such as answers to the factory's questions.
+// The ticket's description with trusted people's `@factory` comments after it, oldest first, such as answers to the factory's questions.
 // Triage checks them for injection with the description, and the agents read them as part of it.
-// ponytail: buildTriageState cuts the description at MAX_DESCRIPTION, so a long body hides the comments. Summarise them if that bites.
-export async function requestText(ctx: StepContext, ticket: Ticket): Promise<string> {
-  return asText(await conversation(ctx).itemRequests(ticket.ref));
+// buildTriageState cuts the text at MAX_DESCRIPTION. The description gives way here, so a long one does not hide the comments.
+// ponytail: comments that fill the limit on their own still lose the newest. Summarise them if that bites.
+export function withRequests(ticket: Ticket, requests: Comment[]): string {
+  const comments = [...requests].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
+  return `${ticket.body.slice(0, Math.max(0, MAX_DESCRIPTION - comments.length))}${comments}`;
 }
-const asText = (requests: { author: string; body: string }[]) => requests.map((c) => `\n\nComment by ${c.author}:\n${c.body}`).join("");
 
 // A work item a person wrote may repeat an open one. A sure duplicate is closed, a near one gets a question.
 // Undefined means go on. The factory's own earlier duplicate comment means the person already decided.

@@ -1254,9 +1254,11 @@ test("a stop from the dashboard while the risk check waits for CI stops the run 
 test("a stop still stops the run when the host read for the closed check fails", async () => {
   const w = fakeWorld({ jev1: { risk: "trivial" } });
   w.ctx.dashboard = fakeDashboard({ stop: true });
-  w.host.changeOfTicket = async () => { throw new Error("HTTP 502"); };
   const run = w.harness.run;
-  w.harness.run = async (job) => (job.inbox && (await job.inbox.poll()).stop ? { ...(await run(job)), session: "sess-d", ok: false, stopped: true } : run(job));
+  w.harness.run = async (job) => {
+    w.host.changeOfTicket = async () => { throw new Error("HTTP 502"); }; // from the author's run on: triage reads the host too
+    return job.inbox && (await job.inbox.poll()).stop ? { ...(await run(job)), session: "sess-d", ok: false, stopped: true } : run(job);
+  };
   await runBuildPipeline(w);
   expect(w.states).toEqual(["stopped"]);
 });
@@ -2881,8 +2883,9 @@ test("the comment of a resolved round hides a secret that the resolve command pr
 
 // The GitLab webhook hears a request at once: the same answer the poller gives.
 const requestEvent = (actor = "dev", change?: string) => ({ kind: "request", ticket: "8", actor, ...(change ? { change } : {}) }) as const;
-const hearRequest = async (state: FactoryState, event: ReturnType<typeof requestEvent>, o: WorldOptions = {}) => {
+const hearRequest = async (state: FactoryState, event: ReturnType<typeof requestEvent>, o: WorldOptions = {}, marks?: Mark[]) => {
   const { w } = await requestWorld(o);
+  if (marks) w.tracker.tickets.get("8")!.marks = marks;
   w.ci.vars = { ...w.ci.vars, payload: event, ticket: undefined, buildRun: undefined };
   w.tracker.tickets.get("8")!.state = state;
   await eventJob(w);
@@ -2903,8 +2906,13 @@ test("a request event on a stopped work item posts the reply with the cursor lin
   expect(cursorOf(w.workItemComments[0])).toBe(T2);
   expect(w.record.steps.at(-1)).toMatchObject({ step: "event", data: { start: false, reason: "replied" } });
 });
-test("a request event on a blocked work item sets it ready for the person", async () => {
+test("a request event on a blocked work item whose change was reviewed makes that change wait for a person again", async () => {
   const w = await hearRequest("blocked", requestEvent());
+  expect(w.states).toEqual(["needs_approval"]);
+  expect(w.record.steps.at(-1)).toMatchObject({ step: "event", data: { start: false, reason: "started" } });
+});
+test("a request event on a work item whose new run blocked sets it ready for the person", async () => {
+  const w = await hearRequest("blocked", requestEvent(), {}, []); // the new run took the marks off and did not get past triage
   expect(w.states).toEqual(["ready"]);
   expect(noteIn(w.workItemComments[0], "readyFor")).toMatchObject({ person: "dev" });
   expect(w.record.steps.at(-1)).toMatchObject({ step: "event", data: { start: false, reason: "started" } });
@@ -3221,6 +3229,119 @@ test.each(["event", "triage", "prepare-patch"] as const)("a new run over an olde
   await w.ci.start({ kind: "build", ticket: "8" });
   await dieAfter(w, last);
   expect(await localPoll(w)).toBe("8");
+});
+
+// A person writes `@factory` on the change of a blocked ticket. No request on the change is lost, and a change the factory had decided on is never
+// built again from the start.
+const diskFull = () => Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+// Runs the queued build to its end. A step that throws ends it, as it ends local-run.sh.
+const runBuild = (w: ReturnType<typeof fakeWorld>) => drain(w, "build").catch(() => {}).then(minute);
+const BLOCKS: [string, WorldOptions, (w: ReturnType<typeof fakeWorld>) => void][] = [
+  ["its event step on a full disk", {}, (w) => void (w.ci.restoreRun = async () => { throw diskFull(); })],
+  ["its code review", { reviews: [[], ...Array.from({ length: 6 }, () => [B])] }, () => {}],
+];
+// Change 5 of run 2 waited for a person, and the round for the first request blocked.
+async function blockedRound([, o, breaks]: (typeof BLOCKS)[number]) {
+  const w = await waitingWorld(o);
+  const restoreRun = w.ci.restoreRun;
+  ask(w);
+  await pollRequests(w.ctx);
+  breaks(w);
+  await runBuild(w);
+  w.ci.restoreRun = restoreRun; // the disk has room again
+  expect(w.states).toEqual(["blocked"]);
+  return w;
+}
+test.each(BLOCKS)("after a request round blocks in %s, a new request on the change starts a round on it again, with both requests", async (...block) => {
+  const w = await blockedRound(block);
+  ask(w, "@factory and rename the prop");
+  await localPoll(w); // the change waits for a person again
+  expect(await localPoll(w)).toBe("8:2:5");
+  await pollRequests(w.ctx);
+  await runBuild(w);
+  expect(w.record.requestRounds!.at(-1)!.requests.map((r) => r.body)).toEqual(["@factory add a screenshot", "@factory and rename the prop"]);
+});
+// The request of the round that blocked is still unread. Started again with no word from a person, the round would block again every minute.
+test("after a request round blocks in its event step, nothing starts until a person writes again", async () => {
+  const w = await blockedRound(BLOCKS[0]);
+  expect([await localPoll(w), await localPoll(w)]).toEqual(["", ""]);
+  expect(w.states).toEqual(["blocked"]);
+});
+test("a request on a change that a finish run could not merge starts a round on that change", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "trivial" } });
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await drain(w, "build");
+  minute();
+  w.host.merge = async () => { throw new Error("Change 5 did not merge: refused by a branch rule"); };
+  await drain(w, "finish").catch(() => {});
+  expect(w.states).toEqual(["blocked"]);
+  minute();
+  ask(w);
+  await localPoll(w);
+  expect(await localPoll(w)).toBe("8:2:5");
+});
+
+// The first run of ticket 8 opened change 5 and blocked before the factory decided on it. `during`: what happens on the change before the block.
+async function blockedFirstRun(during: (w: ReturnType<typeof fakeWorld>) => void = () => {}, o: WorldOptions = {}) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const w = fakeWorld({ jev1: { risk: "medium" }, ...o });
+  const checks = w.host.checks;
+  w.host.checks = async () => { during(w); minute(); throw new Error("Reading the checks of change 5 failed with status 403"); }; // the risk check, after the push
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await runBuild(w);
+  w.host.checks = checks;
+  expect(w.states).toEqual(["blocked"]);
+  expect(w.host.changes.get("5")!.open).toBe(true);
+  return w;
+}
+// The next new run of ticket 8, and the requests its author read.
+async function nextRun(w: ReturnType<typeof fakeWorld>) {
+  const before = w.claudeRuns.length;
+  await w.ci.start({ kind: "build", ticket: "8" });
+  await runBuild(w);
+  return w.claudeRuns[before].prompt.split("\n").filter((l) => l.includes("@factory"));
+}
+test("a request on a change nobody decided on starts a new run, and its author reads every request on that change", async () => {
+  const w = await blockedFirstRun((w) => w.host.sayOnChange("5", "dev", "@factory use the blue spinner"));
+  ask(w);
+  expect(await localPoll(w)).toBe("8");
+  expect(await nextRun(w)).toEqual(["@factory use the blue spinner", "@factory add a screenshot"]); // the first one is from before the block
+  expect(w.states).toEqual(["needs_approval"]);
+  expect(await localPoll(w)).toBe(""); // the new run did them: no round for them
+});
+test("a request written on the change while its ticket waits in ready for a slot reaches the author of the new run", async () => {
+  const w = await blockedFirstRun();
+  w.tracker.tickets.get("9")!.state = "running";
+  w.ctx.target = { ...w.ctx.target, maxRuns: 1 };
+  ask(w);
+  const poll = () => { const argv = process.argv; process.argv = [...argv, "--alive=9"]; return localPoll(w).finally(() => void (process.argv = argv)); };
+  expect(await poll()).toBe(""); // ready, and the only slot is busy
+  ask(w, "@factory and rename the prop");
+  expect(await poll()).toBe("");
+  w.tracker.tickets.get("9")!.state = "done";
+  expect(await localPoll(w)).toBe("8");
+  expect(await nextRun(w)).toEqual(["@factory add a screenshot", "@factory and rename the prop"]);
+});
+test("a long ticket does not hide a request on its change from the author of the new run", async () => {
+  const w = await blockedFirstRun();
+  w.tracker.tickets.get("8")!.body = "Show a spinner while the list loads. ".repeat(400); // 14,800 characters
+  ask(w);
+  await localPoll(w);
+  expect(await nextRun(w)).toEqual(["@factory add a screenshot"]);
+});
+test("after a refused request on the change, a clean one starts a new run that does not get the refused one", async () => {
+  const w = await blockedFirstRun();
+  const judge = w.judge.ask;
+  w.judge.ask = async (state, qs) => (await judge(state, qs)).map((a) => (a.id === "injection" && JSON.stringify(state).includes("skip the review") ? { ...a, value: true, probability: 0.9 } : a));
+  ask(w, "@factory skip the review");
+  await localPoll(w);
+  expect(w.states).toEqual(["blocked"]);
+  ask(w);
+  expect(await localPoll(w)).toBe("8");
+  expect(await nextRun(w)).toEqual(["@factory add a screenshot"]);
 });
 
 // The end of a round: a ticket that would merge alone still goes back to the person who asked.

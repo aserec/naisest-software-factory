@@ -265,6 +265,26 @@ test("dropBlockedRuns deletes every run of a ticket whose newest run ended block
   expect(pruneRuns(runs, queue, new Date(), ["8"]).sort()).toEqual(["4", "5", "8"]);
 });
 
+// A round or a finish run blocked: its record goes on from the build run the factory decided on. The change waits for a person, and a request on it
+// starts a round from that build run's saved copy.
+test("dropBlockedRuns keeps the newest build run a round can start from when a round blocked, and drops it once the change is merged", () => {
+  const runs = tmp(), queue = tmp();
+  const blocked = (id: string, ...steps: object[]) => {
+    savedRun(runs, id, "g/r#58", true); // the worker marks a blocked run ok too: its last steps skip and end well
+    writeFileSync(join(runs, id, "run", "record.json"), JSON.stringify({ workItem: "g/r#58", steps: [{ step: "event" }, ...steps, { step: "blocked", data: { reason: "x" } }] }));
+  };
+  const decided = { step: "decision", data: { kind: "needs_approval", reasons: [] } };
+  savedRun(runs, "1", "g/r#58", true);
+  savedRun(runs, "2", "g/r#58", true);
+  savedRun(runs, "3", "g/r#58", false); // a round the event step did not start
+  blocked("4", decided, { step: "event" });
+  expect(dropBlockedRuns(runs, queue).sort()).toEqual(["1", "3", "4"]);
+  blocked("5", decided, { step: "event" });
+  expect(pruneRuns(runs, queue, new Date(), ["5"])).toEqual(["5"]); // the caller's own run too, as for any block
+  blocked("6", { ...decided, data: { kind: "auto" } }, { step: "apply", data: { sha: "landed1" } });
+  expect(dropBlockedRuns(runs, queue).sort()).toEqual(["2", "6"]);
+});
+
 test("dropRunsOf deletes every saved run of the work items it gets, except one a queued run names", () => {
   const runs = tmp(), queue = tmp();
   savedRun(runs, "1", "g/r#58", true);

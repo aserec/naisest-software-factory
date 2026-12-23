@@ -284,12 +284,13 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   if (rows.length === 0) return <p className="text-muted-foreground">{t("No steps yet.")}</p>;
   const times = data.map((e) => Date.parse(e.at));
   const from = Math.min(...times); // the run's Time; each step line scales its bars on its own
-  const ended = eventsOfType(data, "run_end")[0]?.data.outcome;
   // Until the run ends, the line runs to now: a hung step keeps growing instead of reading as just started.
   // A paused run (its label says it waits for a person or the usage limit) is not working either:
   // its line ends at the last event, and the wait counts apart, so Time stays the factory's own time.
   const now = new Date(nowMs);
   const view = runView({ events: data, limits, now, fallback: state });
+  const end = view.ended ? eventsOfType(data, "run_end").at(-1)?.data : undefined; // a round after a block goes on: the block says nothing about it
+  const ended = end?.outcome;
   // A green gate that the code host then rate-limited is waiting for a person. The board often has no factory column by then.
   const shown = state ?? (needsApprovalAfterGreenGate(data) ? "needs_approval" : undefined);
   const { paused } = view;
@@ -334,7 +335,7 @@ export function RunTimeline({ run, limits = {}, risk = {}, state, fileLink, earl
   // A run that triage stopped or held says so at the top. A go needs no box: the steps after it show the run.
   const triage = eventsOfType(data, "triage_outcome").at(-1)?.data;
   // Why the run blocked, in a nutshell: the first paragraph of the factory's reason. A triage block shows its own box above.
-  const blockedWhy = shown !== "needs_approval" && (!triage || triage.kind === "go") ? eventsOfType(data, "run_end")[0]?.data.reason?.split(/\n\s*\n/)[0] : undefined;
+  const blockedWhy = shown !== "needs_approval" && (!triage || triage.kind === "go") ? end?.reason?.split(/\n\s*\n/)[0] : undefined;
   // What a waiting run waits for, in the factory's whole message.
   const waitingWhy = view.state === "waiting" && !view.ended ? t(waitingReason(data) ?? "The issue's last comment says what it waits for.") : undefined;
   const usage = eventsOfType(data, "usage").map((e) => e.data);

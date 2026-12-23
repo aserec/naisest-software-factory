@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { z } from "zod";
 import { defaultSwitches, type AgentPlan, type planProposal, type PlanState, type ControlRequest, type EventType, type RunEvent, type Dispatch, type DispatchInput, type SwitchName, type TargetSettings, type UsageLimits } from "software-factory/run-events";
-import { labelState, runView, trackStep, type LastStep, type RunView } from "./run-view";
+import { labelState, reopens, runView, trackStep, type LastStep, type RunView } from "./run-view";
 import type { FactoryState } from "./seams";
 import { workItemKey, type WorkItemRef } from "@/lib/utils";
 
@@ -70,7 +70,7 @@ export interface Db {
   /** Saves the request and its audit event (type = kind) in one transaction. */
   request(r: Omit<ControlRequest, "id" | "at">): ControlRequest | { refused: string };
   requests(q: { target?: string; pending?: boolean; sinceMinutes?: number }): ControlRequest[];
-  /** True when the run has a run_end event. */
+  /** True when the run has a run_end event, and no step started after it (reopens in run-view.ts). */
   ended(run: string): boolean;
   /** What state the run is in and what may be done to it (see run-view.ts); undefined for a run with no events. fallback: the work item's tracker state, for a run that sent no label_change. */
   view(run: string, o?: { limits?: Record<string, number>; now?: Date; fallback?: FactoryState }): RunView | undefined;
@@ -190,7 +190,7 @@ export function openDb(path: string): Db {
   // A pending request is one with no done_at. "cancelled" keeps it pending, so the poller still sees the stop, and is never overwritten.
   const finishStmt = db.prepare("UPDATE requests SET done_at = ?, outcome = CASE WHEN outcome = 'cancelled' THEN outcome ELSE ? END WHERE id = ?");
   const cancelStmt = db.prepare("UPDATE requests SET outcome = 'cancelled' WHERE id = ?");
-  const ended = (run: string) => db.prepare("SELECT 1 FROM events WHERE run = ? AND type = 'run_end'").get(run) !== undefined;
+  const ended = (run: string) => db.prepare("SELECT 1 FROM events e WHERE run = ? AND type = 'run_end' AND NOT EXISTS (SELECT 1 FROM events s WHERE s.run = e.run AND s.type = 'step_start' AND s.at > e.at)").get(run) !== undefined;
   // Only the events the run view reads, so a run with thousands of tool calls stays cheap.
   const viewEvents = db.prepare("SELECT * FROM events WHERE run = ? AND type IN ('step_start', 'step_end', 'label_change', 'run_end') ORDER BY seq");
   const finishStops = db.prepare("UPDATE requests SET done_at = ?, outcome = CASE WHEN outcome = 'cancelled' THEN outcome ELSE 'stopped' END WHERE run = ? AND kind = 'stop' AND done_at IS NULL");
@@ -228,7 +228,10 @@ export function openDb(path: string): Db {
         s.endedAt = e.at;
         s.outcome = e.data.outcome;
       } else if (e.type === "usage") s.costUsd += e.data.costUsd;
-      else if (e.type === "step_start" || e.type === "step_end") s.lastStep = trackStep(s.lastStep, e);
+      else if (e.type === "step_start" || e.type === "step_end") {
+        if (reopens(e, s.endedAt)) s.endedAt = s.outcome = undefined;
+        s.lastStep = trackStep(s.lastStep, e);
+      }
       else if (e.type === "review_finding") s.round = Math.max(s.round ?? 0, e.data.round);
       else if (e.type === "decision") {
         if (e.data.risk !== undefined) s.mergeRisk = e.data.risk;

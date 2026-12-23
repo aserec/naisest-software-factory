@@ -6,7 +6,7 @@ import type { Change, ChangeRef, FactoryState, Ticket, TicketRef } from "../seam
 import { ENDED, facts, passes, save, type StepContext, type StepOutcome } from "./context";
 import { buildRunOf } from "./change-text";
 import { ACTIVE_STATES, block, continueAt } from "./run";
-import { requestText } from "./triage";
+import { withRequests } from "./triage";
 import { buildTriageState } from "../triage";
 
 // The open change of a ticket whose change has conflicts with the base branch, when no conflict round has run since the base branch last moved.
@@ -21,11 +21,12 @@ export async function conflictsDue(ctx: StepContext, ref: TicketRef): Promise<Ch
   return change;
 }
 
-// needs_approval: start a round, for requests or else for conflicts with the base branch. blocked and needs_info: ready again, as if the newest author added factory_ready.
-// A needs_info ready starts a new run at triage, which reads the answer.
-// running: nothing, the inbox has it. Any other state: one reply on the work item.
+// needs_approval: start a round, for requests or else for conflicts with the base branch. blocked, with a change the factory had decided on: that
+// change waits for a person again, so the next poll starts a round on it. Any other blocked, and needs_info: ready again, as if the newest author added
+// factory_ready. The new run starts at triage, which reads the requests and the answer.
+// running: nothing, the inbox has it. ready: nothing, triage reads it. Any other state: one reply on the work item.
 export async function answerRequests(ctx: StepContext, t: Ticket): Promise<"started" | "replied" | "none"> {
-  if (t.state === "running") return "none";
+  if (t.state === "running" || t.state === "ready") return "none";
   const conv = conversation(ctx);
   const { requests, change } = await conv.requests(t.ref, t.state !== "needs_approval");
   if (requests.length === 0) {
@@ -42,6 +43,16 @@ export async function answerRequests(ctx: StepContext, t: Ticket): Promise<"star
     // ponytail: a slow queue can start the same round twice; requestRound stops the second quietly.
     // The change marks this build as a round build: event.ts sends it to requestRound, never to resume.
     await ctx.ci.start({ kind: "build", ticket: t.ref, buildRun, change: change.ref });
+    return "started";
+  }
+  // As in restartDeadRuns: with no triaged mark the run that blocked was a new run, which was to build the change again.
+  const left = t.state === "blocked" && t.marks.includes("triaged") ? await conv.deadRun(t.ref) : undefined;
+  if (left?.decided) {
+    // The requests of a round that blocked in its event step are still unread. Only one written after the block is a person's word to go on:
+    // without this check the same round would block again every minute.
+    const blockedAt = (await conv.newest(t.ref, "blocked"))?.at;
+    if (later(blockedAt, requests.at(-1)!.at) === blockedAt) return "none";
+    await waitAgain(ctx, t.ref, left.cursor); // the round checks every request for injection before an agent reads one
     return "started";
   }
   if (t.state === "blocked" || t.state === "needs_info") {
@@ -86,7 +97,7 @@ export async function pollRequests(ctx: StepContext, skip: TicketRef[] = []): Pr
   return started;
 }
 
-// A round or a finish run died on a change that waited for a person. The change waits again as it was, and the next poll starts a round for
+// A round or a finish run died or blocked on a change that waited for a person. The change waits again as it was, and the next poll starts a round for
 // what that run left undone. The note first: with the state first, a failed note would leave the requests read.
 export async function waitAgain(ctx: StepContext, ref: TicketRef, cursor: string): Promise<void> {
   await conversation(ctx).write(ref, { kind: "roundLost", cursor });
@@ -145,7 +156,7 @@ async function startRound(ctx: StepContext, ref: TicketRef, buildRun: string, ch
   // A judge that fails refuses nothing and writes no cursor: the next poll tries again.
   // The ticket as it is now: a person may have edited it while the change waited, for example to record a decision the requests ask for.
   // The round's agents read this text, not the copy from the first run's triage. An edited text is checked like a request.
-  const fresh = buildTriageState(t.title, `${t.body}${await requestText(ctx, t)}`, t.tags);
+  const fresh = buildTriageState(t.title, withRequests(t, await conv.itemRequests(ref)), t.tags);
   const edited = !ctx.record.ticket || ctx.record.ticket.title !== fresh.title || ctx.record.ticket.description !== fresh.description;
   try {
     const checks = edited ? [...requests, { author: "the ticket's text", body: `${fresh.title}\n\n${fresh.description}` }] : requests;
@@ -177,8 +188,7 @@ export const REPLY_WINDOW_MS = 10 * 60_000;
 
 // One reply on the change of a work item in a state that has no other path (pollRequests answers the states it lists, the inbox running).
 // ponytail: one listing call and at most 100 changes a minute; a request older than 10 minutes when the poller was down gets no reply. Widen REPLY_WINDOW_MS or page further if that bites.
-// `skip`: tickets this poll started or answered, and the runs at work. A ticket it set ready must not also get the ready reply:
-// the reply's cursor line would hide the request from the run that starts.
+// `skip`: tickets this poll started or answered, and the runs at work.
 export async function replyOnChanges(ctx: StepContext, skip: TicketRef[] = []): Promise<TicketRef[]> {
   const since = new Date(Date.now() - REPLY_WINDOW_MS).toISOString();
   const conv = conversation(ctx);
@@ -189,7 +199,7 @@ export async function replyOnChanges(ctx: StepContext, skip: TicketRef[] = []): 
       const requests = await conv.unanswered(ref, ticket, since);
       if (requests.length === 0) continue;
       const t = await ctx.tracker.ticket(ticket);
-      if (t.state && [...ACTIVE_STATES, "blocked", "needs_info"].includes(t.state)) continue;
+      if (t.state && [...ACTIVE_STATES, "ready", "blocked", "needs_info"].includes(t.state)) continue;
       const newest = requests.reduce<string | undefined>((a, x) => later(a, x.at), undefined)!;
       const authors = [...new Set(requests.map((x) => x.author))];
       await conv.writeOnChange(ref, { kind: "cursor", text: md("💬", "Request not taken up", ...authors.map((a) => stateReply(a, t.state))), at: newest });

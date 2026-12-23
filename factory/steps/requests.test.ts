@@ -134,6 +134,31 @@ test.each([
   expect(w.workItemComments).toEqual([noteText({ kind: "readyFor", text, person: "dev", cursor: T2 })]);
   expect(w.ci.started).toEqual([]); // the poller starts the ticket
 });
+// The factory had decided on change 5 and the ticket keeps its triaged mark, so the run that blocked was a round or a finish run on that change.
+function blockedAfterReview() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const w = world({ state: "blocked" });
+  w.tracker.tickets.get("8")!.marks = ["triaged"];
+  return { w, block: (at: string) => (vi.setSystemTime(at), w.tracker.comment("8", noteText({ kind: "blocked", reason: "The `event` step failed" }))) };
+}
+test("a request on a blocked ticket whose change was already reviewed makes that change wait for a person again, and the next poll starts a round on it", async () => {
+  const { w, block } = blockedAfterReview();
+  await block(T1);
+  w.host.sayOnChange("5", "dev", ASK, T2);
+  expect(await pollRequests(w.ctx)).toEqual(["8"]);
+  expect(w.tracker.tickets.get("8")!.state).toBe("needs_approval");
+  expect(w.ci.started).toEqual([]);
+  await pollRequests(w.ctx);
+  expect(w.ci.started).toEqual([BUILD]);
+});
+test("a request from before the block of a round changes nothing", async () => {
+  const { w, block } = blockedAfterReview();
+  w.host.sayOnChange("5", "dev", ASK, T1);
+  await block(T2);
+  expect(await pollRequests(w.ctx)).toEqual([]);
+  expect(w.tracker.tickets.get("8")!.state).toBe("blocked");
+  expect(w.workItemComments).toHaveLength(1); // the block's own
+});
 test("a state change that fails leaves the answer unread, so the next poll takes it up", async () => {
   const w = world({ state: "needs_info" });
   w.tracker.say("8", "dev", ASK, T1);
@@ -314,7 +339,7 @@ test("a trusted request on the change of a ticket the factory has not started ge
   expect(w.ci.started).toEqual([]);
   expect(w.workItemComments).toEqual([]);
 });
-test.each([["ready", "The run starts soon. Write the request again once the change waits for a person."], ["done", "work is done"], [null, "has not started work"]] as const)("a request on the change of a ticket in state %s gets its own reply", async (state, sentence) => {
+test.each([["done", "work is done"], [null, "has not started work"]] as const)("a request on the change of a ticket in state %s gets its own reply", async (state, sentence) => {
   const w = other(state);
   expect(await replyOnChanges(w.ctx)).toEqual(["8"]);
   expect(w.mrComments).toHaveLength(1);
@@ -357,7 +382,7 @@ test.each(["@factory stop", "@factory resume", "looks good"])("the comment %j ge
   expect(await replyOnChanges(w.ctx)).toEqual([]);
   expect(w.mrComments).toEqual([]);
 });
-test.each(["needs_approval", "running", "stopped", "waiting", "blocked", "needs_info"] as const)("a ticket in %s is skipped here, since another path answers it", async (state) => {
+test.each(["ready", "needs_approval", "running", "stopped", "waiting", "blocked", "needs_info"] as const)("a ticket in %s is skipped here, since another path answers it", async (state) => {
   const w = other(state);
   expect(await replyOnChanges(w.ctx)).toEqual([]);
   expect(w.mrComments).toEqual([]);

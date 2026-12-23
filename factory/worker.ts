@@ -17,7 +17,7 @@ import { checkVars } from "./ci-vars";
 import { TSX_IMPORT } from "./agents";
 import { QUEUE_DIR, RUNS_DIR, type QueuedRun } from "./adapters/local-ci";
 import { Hetzner, type Vm } from "./hetzner";
-import { loadRecord, RUN_DIR } from "./record";
+import { loadRecord, RUN_DIR, runFacts } from "./record";
 import { loadSeams, providerKeys, TARGETS_DIR } from "./config";
 import { FACTORY_ROOT, SECRET_DIR } from "./repo";
 import { FILE_SECRETS, WORKER_ENV_NAMES } from "./secrets";
@@ -308,7 +308,8 @@ function queuedRuns(queueDir: string): Set<string> {
   return named;
 }
 // The saved run ids, newest first, each with its ticket (record.json's workItem) and whether its record ends blocked.
-export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean }[] {
+// decided: the factory decided on the record's change and did not merge it, so a blocked record is of a round or a finish run on that change.
+export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blocked: boolean; decided: boolean }[] {
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir)
     .filter((n) => /^[0-9]+$/.test(n) && statSync(join(runsDir, n), { throwIfNoEntry: false })?.isDirectory()) // the poll may delete one meanwhile (dropRunsOf)
@@ -316,26 +317,32 @@ export function savedRuns(runsDir = RUNS_DIR): { id: string; ticket: string; blo
     .map((id) => {
       try {
         const r = loadRecord(join(runsDir, id, RUN_DIR));
-        return { id, ticket: r.workItem ?? "", blocked: r.steps?.at(-1)?.step === "blocked" };
+        const f = runFacts(r);
+        return { id, ticket: r.workItem ?? "", blocked: r.steps.at(-1)?.step === "blocked", decided: f.decisionKind !== undefined && f.mergedSha === undefined };
       } catch {
-        return { id, ticket: `run ${id}`, blocked: false }; // a run with no readable record is a ticket of its own
+        return { id, ticket: `run ${id}`, blocked: false, decided: false }; // a run with no readable record is a ticket of its own
       }
     });
 }
 
 // A blocked run never continues: factory_ready starts a new run. So a ticket whose newest saved run ended blocked
-// loses all its saved runs, except one a queued run names. local-run.sh calls this after each run; pruneRuns too.
+// loses all its saved runs, except one a queued run names. When that run was a round or a finish run, the change it worked on stays open, and a
+// request on it starts a round from the newest ok build run (answerRequests in steps/requests.ts): that one stays too.
+// local-run.sh calls this after each run; pruneRuns too.
 // Returns the deleted run ids.
 export function dropBlockedRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR): string[] {
-  const queued = queuedRuns(queueDir);
+  const kept = queuedRuns(queueDir);
   const runs = savedRuns(runsDir);
   const blocked = new Set<string>(), seen = new Set<string>();
   for (const r of runs) {
     if (seen.has(r.ticket)) continue;
     seen.add(r.ticket);
-    if (r.blocked) blocked.add(r.ticket);
+    if (!r.blocked) continue;
+    blocked.add(r.ticket);
+    const build = r.decided && runs.find((x) => x.ticket === r.ticket && !x.blocked && existsSync(join(runsDir, x.id, "ok")));
+    if (build) kept.add(build.id);
   }
-  const gone = runs.filter((r) => blocked.has(r.ticket) && !queued.has(r.id)).map((r) => r.id);
+  const gone = runs.filter((r) => blocked.has(r.ticket) && !kept.has(r.id)).map((r) => r.id);
   for (const id of gone) rmSync(join(runsDir, id), { recursive: true, force: true });
   return gone;
 }
@@ -353,7 +360,7 @@ export function dropRunsOf(workItems: string[], runsDir = RUNS_DIR, queueDir = Q
 // Each saved run is a whole clone of the target (1-2 GB), so the runs dir must not keep them all. Per ticket
 // (record.json's workItem) the newest run stays, and the newest build run marked ok, the only one a resume, a
 // request round or a finish run reads. A run a queued run names, and the runs in keep, stay too. Every other run
-// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. A blocked ticket's runs all go (dropBlockedRuns),
+// goes, and a ticket's last runs go once KEEP_RUNS_DAYS have passed. A blocked ticket's runs go (dropBlockedRuns),
 // also one in keep. Files such as last-id and improve-* stay. Returns the deleted run ids.
 export function pruneRuns(runsDir = RUNS_DIR, queueDir = QUEUE_DIR, now = new Date(), keep: string[] = []): string[] {
   const gone = dropBlockedRuns(runsDir, queueDir);
