@@ -67,3 +67,14 @@ test("restoreRun leaves out the .venv of every folder of the target, so install 
   try { await ci.restoreRun("41"); } finally { process.chdir(before); }
   expect(readdirSync(join(cwd, "run", "target", "apps", "backend"))).toEqual(["app"]);
 });
+
+// local-factory.sh keeps the whole run/ of a run that died after its push. A round installs and builds again.
+test("restoreRun leaves out the installed packages and the build output of a run kept whole", async () => {
+  const { ci, runs } = setup();
+  saved(runs, "41", true);
+  for (const d of ["node_modules/react", "apps/webapp/.next/server", "apps/webapp/src"]) mkdirSync(join(runs, "41", "run", "target", d), { recursive: true });
+  const cwd = tmp(), before = process.cwd();
+  process.chdir(cwd);
+  try { await ci.restoreRun("41"); } finally { process.chdir(before); }
+  expect(readdirSync(join(cwd, "run", "target"), { recursive: true, encoding: "utf8" }).sort()).toEqual(["apps", "apps/webapp", "apps/webapp/src"]);
+});

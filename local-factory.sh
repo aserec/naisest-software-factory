@@ -64,9 +64,26 @@ alive() { local d; for d in "$slotdir/$1"-*/; do d=${d%/}; busy "$d" && cat "$d/
 # The port {port} in the .factory.yml commands stands for in slot dir $2 of target $1: 3910, 10 more for each target
 # before it in $targets, plus the slot number less 1. So no two slots share a dev server port.
 slot_port() { local i=0 t; for t in $targets; do [ "$t" = "$1" ] && break; i=$((i + 1)); done; echo $((3910 + i * 10 + ${2##*-} - 1)); }
+# A run that died after its push, before local-run.sh saved it: its change names it, and only its slot has what it did. This moves
+# its run/ to the saved runs, marked ok, so a round can go on from it. node_modules and the like stay in it; restoreRun leaves them out.
+keep_pushed() {
+  local d id
+  for d in "$slotdir"/*/; do
+    d=${d%/}
+    if busy "$d" || [ ! -f "$d/run/pushed" ]; then continue; fi
+    # The rm takes away half a copy, when the run died while local-run.sh saved it.
+    if id=$(cat "$d/run/run-id") && mkdir -p "$state/runs/$id" && rm -rf "$state/runs/$id/run" && mv "$d/run" "$state/runs/$id/run" \
+      && rm "$state/runs/$id/run/pushed" && touch "$state/runs/$id/ok"; then
+      echo "$(date '+%F %T') kept run $id of slot $(basename "$d"): it ended after its push and before its copy was saved"
+    else
+      echo "$(date '+%F %T') could not keep the run of slot $(basename "$d") that ended after its push"
+    fi
+  done
+}
 # Runs entry $3 (ticket[:build run:change]) of target $1 in slot dir $2, in the background.
 start_run() {
   local target=$1 dir=$2 iid build change slot port pipeline="" skip=""
+  keep_pushed # before every start: the new run deletes its slot's run/, and a round reads the copy of a run from any slot
   # A finish run prints as finish:ticket:build run:change:skip apply, such as the one after a person merged by hand.
   case $3 in
     finish:*) IFS=: read -r pipeline iid build change skip <<< "$3" ;;
