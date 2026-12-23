@@ -124,6 +124,11 @@ for step in "${steps[@]}"; do
     node --import "$tsx" "$root/$([ "$step" = resume ] && echo factory/local-resume.ts || echo "factory/steps/$step.ts")"
   # A round's event step restored the earlier run's run/ and its run-id: this run keeps its own number.
   [ "$step" != event ] || echo "$run_id" > run/run-id
+  # The gate pushed, so the change names this run now, and its copy is only made after the last step. If the run dies before that,
+  # this mark tells local-factory.sh (keep_pushed) to keep run/. A gate step that skipped or paused pushed nothing.
+  if [ "$step" = precommit-gate ] && node -e 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps.at(-1); process.exit(s?.step === "precommit-gate" && s.data.passed ? 0 : 1)' 2>/dev/null; then
+    touch run/pushed
+  fi
 done
 # As the worker does after each run: pruneRuns (factory/worker.ts) deletes the saved runs no ticket can continue from,
 # a blocked ticket's runs too, and keeps this run unless it blocked. The worker path sits in the code, not in argv:
@@ -144,13 +149,14 @@ fi
 # .next is the target's build output, about 900 MB a run; the gate builds it again. Neither has a leading slash: they may sit in any
 # folder of the target, such as apps/backend.
 mkdir -p "$runs/$run_id"
-rsync -a --delete --exclude /target/node_modules --exclude .venv --exclude .next run/ "$runs/$run_id/run/"
+rsync -a --delete --exclude /pushed --exclude /target/node_modules --exclude .venv --exclude .next run/ "$runs/$run_id/run/"
 prune_runs
 [ "$pipeline" = build ] || exit 0 # only a build run vouches with `ok`, as in the worker
 # And only once its decision step ran, as the worker's decisionOk: a round the event step did not start saved only its
 # record. Marked ok it would be the ticket's newest build run, and pruneRuns would delete the one the change names.
 [ "$last" = decision ] || exit 0
 touch "$runs/$run_id/ok"
+rm -f run/pushed
 # The decision step queued a finish run for this build when it decided to merge. The worker would take it from the queue;
 # here this script runs it, in a new run/ and with a run number of its own. Older queue files belong to no live run and stay.
 queued=$(grep -l "\"buildRun\":\"$run_id\"" "$root/.cache/queue"/*.json 2>/dev/null | xargs grep -l '"kind":"finish"' 2>/dev/null | head -1 || true)

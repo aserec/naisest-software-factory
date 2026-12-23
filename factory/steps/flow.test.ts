@@ -25,7 +25,7 @@ import { GITLAB_URL } from "../gitlab";
 import { makeGitLabCi } from "../adapters/gitlab-ci";
 import { makeGitLabTracker } from "../adapters/gitlab-tracker";
 import { NotFactoryRunError, type FactoryState, type Mark } from "../seams";
-import { addStep, newRecord, runFacts, saveRecord } from "../record";
+import { addStep, loadRecord, newRecord, runFacts, saveRecord } from "../record";
 import type { RunRecord } from "../record";
 import { fakeDashboard } from "../fakes";
 import { defaultSwitches, eventsOfType, runEvent, type ControlRequest, type SwitchName, type TargetSettings } from "../run-events";
@@ -3128,6 +3128,7 @@ async function dieAfter(w: ReturnType<typeof fakeWorld>, last: keyof typeof STEP
   }
   minute();
   expect(w.states).toEqual(["running"]);
+  return dir;
 }
 // Ticket 8 after its first run: change 5 of run 2 waits for a person.
 async function waitingWorld(o: WorldOptions = {}) {
@@ -3155,13 +3156,21 @@ test.each(["event", "prepare-patch"] as const)("a request round that dies after 
   minute();
   expect(await localPoll(w)).toBe(""); // the round that ended answered it
 });
-test("a request round that dies after its push keeps the change, and never starts the ticket from the start", async () => {
+test("a request round that dies after its push starts once more from what it pushed, and ends with a person", async () => {
   const w = await waitingWorld();
   ask(w);
   await pollRequests(w.ctx);
-  await dieAfter(w, "precommit-gate");
+  const dir = await dieAfter(w, "precommit-gate");
   expect(await localPoll(w)).toBe("8:3:5");
   expect(w.states).toEqual(["needs_approval"]);
+  w.ci.save("3", loadRecord(dir)); // as local-factory.sh does before it starts the round (local-factory.test.ts)
+  await pollRequests(w.ctx);
+  await drain(w, "build");
+  expect(w.restored.at(-1)).toBe("3");
+  expect(w.record.requestRounds!.at(-1)).toMatchObject({ requests: [{ body: "@factory add a screenshot" }], endedAt: expect.any(String) });
+  expect(w.states).toEqual(["needs_approval"]);
+  minute();
+  expect(await localPoll(w)).toBe(""); // the round that ended answered it
 });
 test("a conflict round that dies starts again, though the base branch did not move", async () => {
   const w = await waitingWorld();
