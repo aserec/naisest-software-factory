@@ -97,7 +97,8 @@ onMac.each([
 // step starts no round for an injection, a stale build or no request, and that run saves only its record.
 onMac.each([
   ["dies before its push", { "code-review": DIES }],
-  ["dies after a gate step it skipped", { "precommit-gate": ":", "risk-check": DIES }],
+  // Its record still holds the push of the run it went on from.
+  ["dies after a gate step it skipped", { "precommit-gate": record(step("event"), PUSHED, DECIDED, step("event")), "risk-check": DIES }],
   ["the event step does not start", { event: `${record(step("event", { start: false, reason: "no-request" }))}; ${ENDS}` }],
 ])("a round that %s is no run to go on from", (_n, steps) => {
   const { saved, log } = loop(["echo 8", "echo 8:$first:5", "echo 9"], { steps, nth: 2 });
@@ -114,6 +115,7 @@ onMac.each([
   const last = saved.at(-1)!;
   expect(last.work, log).toEqual([expect.any(String), expect.any(String), last.run]);
   expect(last.ok).toBe(true);
+  expect(log.match(/== decision/g), log).toHaveLength(3); // the round that blocked ran no step after it
 }, 120_000);
 
 onMac("a saved run that was deleted does not come back from the slot it ran in", () => {
