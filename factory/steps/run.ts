@@ -56,9 +56,19 @@ export async function activeRuns(ctx: StepContext, also: TicketRef[] = [], not?:
   const lists = await Promise.all((["running", "stopped"] as const).map((s) => ctx.tracker.list(s)));
   return new Set([...lists.flat().map((t) => t.ref), ...also].filter((r) => r !== not)).size;
 }
-// The state the event step goes by. Its last call sets running. When that call works and only its answer is lost, the next try
-// (withNetworkRetry) finds its own running, and the state of the try before counts.
-export const foundState = (ctx: StepContext, t: Ticket) => (ctx.found = t.state === "running" && ctx.found ? ctx.found : t.state);
+// The event step's last call sets running (takeTicket). When that call works and only its answer is lost, the next try (withNetworkRetry)
+// finds its own running, and the state from before that call counts. A running that this step never tried to set is another run's. A ticket that
+// does not say running shows that the call never arrived, so a later running is another run's too.
+// ponytail: a call that never arrived and another run's start in the same wait look like its own running. Name the run on the ticket if that bites.
+export function foundState(ctx: StepContext, t: Ticket): FactoryState | undefined {
+  if (t.state === "running") return ctx.takenFrom ?? t.state;
+  ctx.takenFrom = undefined;
+  return t.state;
+}
+async function takeTicket(ctx: StepContext, ref: TicketRef, from: FactoryState): Promise<void> {
+  ctx.takenFrom = from;
+  await ctx.tracker.setState(ref, "running");
+}
 // How long a dashboard restart owns the ready the factory set for it (readyActor).
 export const RESTART_MS = 15 * 60_000;
 
@@ -95,7 +105,7 @@ export async function startRun(ctx: StepContext, ref: TicketRef): Promise<StepOu
   ctx.record = { ...ctx.record, runId: randomUUID() };
   emit(ctx, "run_start", {});
   startStep(ctx);
-  await ctx.tracker.setState(ref, "running");
+  await takeTicket(ctx, ref, "ready");
   return NEXT;
 }
 
@@ -264,10 +274,11 @@ function continuePoint(ctx: StepContext, ref: TicketRef, buildRun: string): { at
 
 // Continue the loaded run: the build jobs before resumeAt skip.
 // `round`: a request round starts here; the dashboard hears which one.
-export async function continueAt(ctx: StepContext, ref: TicketRef, resumeAt: string, d: { actor?: string; fromPipeline: string; sessionId?: string; round?: number }): Promise<StepOutcome> {
+// `from`: the ticket's state before.
+export async function continueAt(ctx: StepContext, ref: TicketRef, from: FactoryState, resumeAt: string, d: { actor?: string; fromPipeline: string; sessionId?: string; round?: number }): Promise<StepOutcome> {
   save(ctx, "event", { start: true, resume: true, ticket: ref, resumeAt, ...d });
   startStep(ctx, d.round ? { round: d.round } : {});
-  await ctx.tracker.setState(ref, "running");
+  await takeTicket(ctx, ref, from);
   return NEXT;
 }
 
@@ -282,7 +293,7 @@ export async function resume(ctx: StepContext, ref: TicketRef, buildRun: string)
   // A stopped ticket holds a slot already, so it does not count against itself.
   if ((await activeRuns(ctx, [], ref)) >= maxRuns(ctx)) return noStart("repo-full");
   await ctx.ci.restoreRun(buildRun);
-  return continueAt(ctx, ref, point.at, { fromPipeline: buildRun, sessionId: point.sessionId });
+  return continueAt(ctx, ref, state, point.at, { fromPipeline: buildRun, sessionId: point.sessionId });
 }
 
 // A trusted person's `@factory resume` on a stopped ticket (the caller checked both). It continues the run named in the

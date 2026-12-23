@@ -42,7 +42,7 @@ export interface StepContext {
   keep?: () => void; // writes the record in the run folder now, and not when the step ends (runStep sets it)
   step?: string; // the step now running, set by withStep
   job?: string; // the CI job, set by runStep; a block saves it, since a step can run inside another
-  found?: FactoryState; // the state the event step goes by, set by foundState (run.ts)
+  takenFrom?: FactoryState; // the ticket's state before the event step tried to set it running (takeTicket and foundState in run.ts)
   stepEvent?: string; // the ID of its step_start event, the parent of what the step sends (withStep sets both)
   dashboardStop?: boolean; // the dashboard asked this run to stop (seen by the inbox)
   snapshot?: () => Promise<Controls>; // set by takeSnapshot: the dashboard's controls for this step or poll tick

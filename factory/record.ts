@@ -33,6 +33,7 @@ export interface RunRecord {
   tokens?: { input: number; output: number };
   summary?: string; // what changed
   ticket?: { title: string; description: string }; // the text Jev 1 checked; agents only see this text
+  changeRequests?: Pick<Request, "author" | "body" | "at">[]; // the requests on an earlier run's change that triage put in that text; a round puts them in it again
   requestRounds?: RequestRound[];
   heardUntil?: string; // the time of the newest comment already taken into the run
 }
