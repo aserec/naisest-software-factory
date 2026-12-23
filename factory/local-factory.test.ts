@@ -14,6 +14,7 @@ const record = (...steps: string[]) => `echo '{"workItem":"g/r#'"$FACTORY_WORK_I
 const PUSHED = step("precommit-gate", { passed: true, change: "5" });
 const DECIDED = step("decision", { kind: "needs_approval", reasons: [] });
 const DIES = "kill -9 $PPID"; // ends local-run.sh there, as a reboot would
+const ENDS = "touch run/stop"; // the steps after it skip, as runStep leaves it when a run pauses or does not start
 
 // Runs the loop until every poll is used up and no run is at work. `polls`: one line of shell per poll, which prints its entries; $first
 // is the number of the first run. `steps`: shell in place of what a step does, in the first run or in run number `nth`. `bin`: more commands
@@ -36,7 +37,7 @@ case "$*" in
   *poll.ts*) line=$(head -1 "${home}/polls"); sed -i '' 1d "${home}/polls"; eval "$line"; exit 0 ;;
   *record.json*) exec "${process.execPath}" "$@" ;;
   *pruneRuns*) shift 2; exec "${process.execPath}" --import "${TSX_IMPORT}" "$@" ;;
-  *factory/steps/*) ;;
+  *factory/steps/*) [ ! -f run/stop ] || exit 0 ;;
   *) exit 0 ;;
 esac
 name=$(basename "$(printf '%s\\n' "$@" | grep factory/steps/)" .ts)
@@ -57,10 +58,10 @@ esac`;
     encoding: "utf8", timeout: 100_000,
     env: { PATH: `${join(home, "bin")}:/usr/bin:/bin`, HOME: home, GL_TOKEN: "x", FACTORY_DASHBOARD_TOKEN: "x" },
   });
-  // Each saved run, oldest first: its number, whether a later run may go on from it, and which runs worked on its clone.
+  // Each saved run, oldest first: its number, whether a later run may go on from it, which runs worked on its clone, and its author's session.
   const saved = readdirSync(runs).filter((n) => /^\d+$/.test(n)).sort().map((run) => {
-    const work = join(runs, run, "run/target/work");
-    return { run, ok: existsSync(join(runs, run, "ok")), work: existsSync(work) ? readFileSync(work, "utf8").trim().split("\n") : [] };
+    const lines = (f: string) => { const path = join(runs, run, "run", f); return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n") : []; };
+    return { run, ok: existsSync(join(runs, run, "ok")), work: lines("target/work"), session: lines("claude-home/session") };
   });
   return { saved, log: r.stdout + r.stderr };
 }
@@ -74,6 +75,8 @@ const READS = 'touch "$HOME/reads"; while [ -f "$HOME/factory/slots/t-1/pid" ]; 
 onMac.each([
   ["in the risk check", { steps: { "risk-check": DIES_IN_POLL } }],
   ["while its copy is saved", { bin: { rsync: CUT_COPY } }],
+  // A run resumed after its gate step pushes nothing, and its decision step makes the change name it.
+  ["while its copy is saved, after a resume that only had to decide", { steps: { "precommit-gate": 'echo "$FACTORY_RUN_ID" >> run/target/work', decision: record(step("event"), DECIDED) }, bin: { rsync: CUT_COPY } }],
 ])("a round goes on with what the run before it pushed, when that run died %s", (_n, o) => {
   const { saved, log } = loop(["echo 8", `${READS}; echo 9 8:$first:5`], o);
   const dead = saved[0].run;
@@ -89,12 +92,25 @@ onMac("the first poll after a run died past its push finds the copy of that run"
   expect(saved, log).toHaveLength(2);
 }, 120_000);
 
-// Its change still names the run before it. Marked ok, the dead run would be the ticket's newest one, and pruneRuns would delete the other.
+// The author has written code, and nothing is pushed yet. The poll prints a paused run it resumes with no change.
 onMac.each([
-  ["before its push", { "code-review": DIES }],
+  ["reached the usage limit", { sessionId: "s", limit: true }],
+  ["read @factory stop", { sessionId: "s", stopped: true, switchOff: false }],
+])("a run whose author %s goes on with its code and its session", (_n, pause) => {
+  const author = `mkdir -p run/claude-home; echo "$FACTORY_RUN_ID" | tee run/claude-home/session >> run/target/work; ${record(step("event"), step("prepare-patch", pause))}; ${ENDS}`;
+  const { saved, log } = loop(["echo 8", "echo 8:$first"], { steps: { "prepare-patch": author } });
+  const [paused, resumed] = saved;
+  expect(resumed, log).toEqual({ run: expect.any(String), ok: true, work: [paused.run, resumed?.run], session: [paused.run] });
+}, 120_000);
+
+// Its change still names the run before it. Marked ok, this one would be the ticket's newest one, and pruneRuns would delete the other. The event
+// step starts no round for an injection, a stale build or no request, and that run saves only its record.
+onMac.each([
+  ["dies before its push", { "code-review": DIES }],
   // Its record still holds the push of the run it went on from.
-  ["after a gate step it skipped", { "precommit-gate": record(step("event"), PUSHED, DECIDED, step("event")), "risk-check": DIES }],
-])("a round that dies %s is no run to go on from", (_n, steps) => {
+  ["dies after a gate step it skipped", { "precommit-gate": record(step("event"), PUSHED, DECIDED, step("event")), "risk-check": DIES }],
+  ["the event step does not start", { event: `${record(step("event", { start: false, reason: "no-request" }))}; ${ENDS}` }],
+])("a round that %s is no run to go on from", (_n, steps) => {
   const { saved, log } = loop(["echo 8", "echo 8:$first:5", "echo 9"], { steps, nth: 2 });
   expect(saved.map((s) => s.ok), log).toEqual([true, false, true]);
 }, 120_000);

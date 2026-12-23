@@ -128,7 +128,8 @@ for step in "${steps[@]}"; do
   # The gate pushed, so the change names this run now, and its copy is only made after the last step. If the run dies before that,
   # this mark tells local-factory.sh (keep_pushed) to keep run/. The same when a step fails after the push, in the gate step or later.
   # A gate step that skipped or paused pushed nothing: the record has no push after the event step (as `pushed` in factory/record.ts).
-  if [ "$step" = precommit-gate ] && node -e 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps; process.exit(s.slice(s.map((x) => x.step).lastIndexOf("event") + 1).some((x) => x.step === "precommit-gate" && x.data.passed) ? 0 : 1)' 2>/dev/null; then
+  # In a run that went on after the gate step, the decision step makes the change name it.
+  if [[ $step = precommit-gate || $step = decision ]] && node -e 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps; process.exit(s.slice(s.map((x) => x.step).lastIndexOf("event") + 1).some((x) => x.step === "decision" || (x.step === "precommit-gate" && x.data.passed)) ? 0 : 1)' 2>/dev/null; then
     touch run/pushed
   fi
   [ -z "$failed" ] || exit "$failed" # a failed step ends the run
@@ -141,23 +142,25 @@ prune_runs() {
 }
 # A blocked run never continues: keep only its record, so pruneRuns deletes the saved runs of its ticket, this one
 # too. After a round it leaves the build run the change names, for the next round. run/ goes as well.
-last=$(node -p 'JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1)?.step' 2>/dev/null || true)
+# last: the run's last step, or paused when that step saved a pause (`paused` in factory/record.ts): the usage limit, a stop or a switch.
+last=$(node -p 'const s = JSON.parse(require("fs").readFileSync("run/record.json", "utf8")).steps?.at(-1); s?.data?.limit || s?.data?.stopped ? "paused" : s?.step' 2>/dev/null || true)
 if [ "$last" = blocked ]; then
   mkdir -p "$runs/$run_id/run" && cp run/record.json "$runs/$run_id/run/"
   rm -rf ./run
   prune_runs
   exit 0
 fi
-# As the worker does: keep run/ without node_modules or .venv (its scripts name this slot's path; install rebuilds it), with `ok` once decision ended well, for a later round or resume.
+# As the worker does: keep run/ without node_modules or .venv (its scripts name this slot's path; install rebuilds it), with `ok` once decision ended well or the run paused, for a later round or resume.
 # .next is the target's build output, about 900 MB a run; the gate builds it again. Neither has a leading slash: they may sit in any
 # folder of the target, such as apps/backend.
 mkdir -p "$runs/$run_id"
 rsync -a --delete --exclude /pushed --exclude /target/node_modules --exclude .venv --exclude .next run/ "$runs/$run_id/run/"
 prune_runs
 [ "$pipeline" = build ] || exit 0 # only a build run vouches with `ok`, as in the worker
-# And only once its decision step ran, as the worker's decisionOk: a round the event step did not start saved only its
-# record. Marked ok it would be the ticket's newest build run, and pruneRuns would delete the one the change names.
-[ "$last" = decision ] || exit 0
+# And only one a later run can go on from, as the worker's decisionOk: its decision step ran, or it paused and the steps after that skipped.
+# A round the event step did not start saved only its record. Marked ok it would be the ticket's newest build run, and pruneRuns would
+# delete the one to go on from.
+case "$last" in decision | paused) ;; *) exit 0 ;; esac
 touch "$runs/$run_id/ok"
 rm -f run/pushed
 # The decision step queued a finish run for this build when it decided to merge. The worker would take it from the queue;
