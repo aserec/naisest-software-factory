@@ -163,7 +163,7 @@ export function fakeCodeHost(o: FakeCodeHostOptions = {}) {
       const c = get(ref);
       if (sha !== c.head) throw new Error(`Change ${ref} did not merge: ${sha} is not its head`);
       if (behind > 0) throw new Error(`Change ${ref} did not merge: the branch is behind`);
-      Object.assign(c, { open: false, merged: true });
+      Object.assign(c, { open: false, merged: true, mergedAt: new Date().toISOString() });
       host.merged = true;
       host.mergedSha = sha;
       host.mergeMessage = message;
