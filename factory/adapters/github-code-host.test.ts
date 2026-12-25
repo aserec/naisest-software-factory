@@ -225,6 +225,35 @@ describe("changeOfTicket", () => {
     pulls({ number: 4 });
     expect(await host().changeOfTicket("12")).toMatchObject({ ref: "4", open: true, merged: false });
   });
+
+  // The ticket's own pull requests are older than the newest 100. GitHub still lists them on the ticket, with everything else that refers to it.
+  const older = (...pages: object[][]) => {
+    pulls(...Array.from({ length: 100 }, (_, i) => ({ number: 1000 - i, head: { ref: `factory/${900 - i}-y`, repo: { full_name: "o/app" } } })));
+    routes["POST /graphql"] = (call: { body: { variables: { after: string | null } } }) => {
+      const page = Number(call.body.variables.after ?? 0);
+      return { data: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: page + 1 < pages.length, endCursor: String(page + 1) }, nodes: pages[page] } } } } };
+    };
+  };
+  const refers = (o: object, isCrossRepository = false) => ({ isCrossRepository, source: { number: 1, state: "OPEN", mergedAt: null, url: "u", createdAt: "2026-01-01T00:00:00Z", headRefName: "factory/12-x", headRepository: { nameWithOwner: "o/app" }, ...o } });
+  test("a pull request older than the newest 100 is found with one more call", async () => {
+    older([{ isCrossRepository: false, source: {} }, refers({ number: 7, url: "u7" })]); // an issue that names the ticket has no fields here
+    expect(await host().changeOfTicket("12")).toEqual({ ref: "7", open: true, merged: false, url: "u7" });
+    expect(calls).toHaveLength(2);
+  });
+  test("of the older ones it gives the newest, in any state, from every page", async () => {
+    older([refers({ number: 6, state: "CLOSED", createdAt: "2026-01-02T00:00:00Z" })], [refers({ number: 9, state: "MERGED", mergedAt: "2026-01-05T00:00:00Z", createdAt: "2026-01-04T00:00:00Z", url: "u9" })], [refers({ number: 7, createdAt: "2026-01-03T00:00:00Z" })]);
+    expect(await host().changeOfTicket("12")).toEqual({ ref: "9", open: false, merged: true, url: "u9" });
+  });
+  test("an older pull request of another ticket, a fork or another repo that names the ticket is not its change", async () => {
+    older([refers({ headRefName: "factory/120-x" }), refers({ headRepository: { nameWithOwner: "someone/app" } }), refers({ headRepository: null }), refers({}, true)]);
+    expect(await host().changeOfTicket("12")).toBeUndefined();
+  });
+  test("a ticket that is no issue of this repo has no change", async () => {
+    older();
+    routes["POST /graphql"] = (call: { body: { variables: { n: number | null } } }) => ({ errors: [call.body.variables.n === null ? { message: "Variable $n of type Int! was provided invalid value" } : { type: "NOT_FOUND", message: "Could not resolve to an Issue with the number of 12." }] });
+    expect(await host().changeOfTicket("12")).toBeUndefined();
+    expect(await host().changeOfTicket("ABC-12")).toBeUndefined();
+  });
 });
 
 describe("branchDiff", () => {

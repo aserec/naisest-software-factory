@@ -138,12 +138,40 @@ export function makeGitHubCodeHost(gh: GitHub, repo: string, token: string, env:
     // GitHub has no revert endpoint. verify reverts right after the merge, so sha is still the base tip:
     // the revert commit takes the tree of sha's parent.
     // ponytail: a base that moved past sha is left to a person; a git revert in a clone would handle it.
-    // A pull request from a fork can carry the same branch name, so the head repo must be ours.
-    // ponytail: newest 100 pulls only, page further if a repo opens more between two polls
+    // The newest 100 pull requests hold the change of most tickets. An older one comes from GitHub's list of what refers to the ticket, as every
+    // change does ("Closes #<ticket>", openChange): one small query, however many pull requests came later, also when the branch is gone.
+    // ponytail: a ticket that is no issue of this repo has no such list, so only the newest 100 count. Read more pages if a target has such tickets.
     async changeOfTicket(ticket) {
+      // A pull request from a fork can carry the same branch name, so the head repo must be ours.
+      const newest = (pulls: any[]) => {
+        const p = pulls.filter((x) => String(x.head?.ref).startsWith(changeBranchPrefix(ticket)) && String(x.head?.repo?.full_name).toLowerCase() === repo.toLowerCase()).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+        return p && { ref: String(p.number), open: p.state === "open", merged: !!p.merged_at, url: p.html_url as string };
+      };
       const pulls: any[] = await gh.json("GET", `${r}/pulls?state=all&sort=created&direction=desc&per_page=100`);
-      const p = pulls.filter((x) => String(x.head?.ref).startsWith(changeBranchPrefix(ticket)) && String(x.head?.repo?.full_name).toLowerCase() === repo.toLowerCase()).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-      return p && { ref: String(p.number), open: p.state === "open", merged: !!p.merged_at, url: p.html_url as string };
+      const recent = newest(pulls);
+      if (recent || pulls.length < 100 || !/^\d+$/.test(ticket)) return recent;
+      const [owner, name] = repo.split("/");
+      const older: any[] = [];
+      for (let after: string | null = null; ;) {
+        const d: any = await gh.graphql(
+          `query($owner: String!, $name: String!, $n: Int!, $after: String) { repository(owner: $owner, name: $name) { issue(number: $n) {
+            timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { ... on CrossReferencedEvent {
+              isCrossRepository source { ... on PullRequest { number state mergedAt createdAt url headRefName headRepository { nameWithOwner } } }
+            } } }
+          } } }`,
+          { owner, name, n: Number(ticket), after },
+        ).catch((e) => {
+          if (isNotFound(e)) return undefined;
+          throw e;
+        });
+        if (!d) return undefined;
+        const { nodes, pageInfo } = d.repository.issue.timelineItems;
+        for (const { isCrossRepository, source: p } of nodes) {
+          if (!isCrossRepository) older.push({ number: p.number, state: p.state?.toLowerCase(), merged_at: p.mergedAt, created_at: p.createdAt, html_url: p.url, head: { ref: p.headRefName, repo: { full_name: p.headRepository?.nameWithOwner } } });
+        }
+        if (!pageInfo.hasNextPage) return newest(older);
+        after = pageInfo.endCursor;
+      }
     },
     async revert(sha) {
       if ((await branchSha(baseBranch)) !== sha) throw new Error(`${baseBranch} moved past ${sha.slice(0, 8)}, so the factory cannot revert it. Revert it by hand`);
@@ -210,7 +238,7 @@ export function makeGitHubCodeHost(gh: GitHub, repo: string, token: string, env:
         return { sha: c.sha, title: message.split("\n")[0], message, at: c.commit?.committer?.date ?? c.commit?.author?.date ?? "" };
       });
     },
-    // ponytail: newest 100 pulls only, as in changeOfTicket
+    // ponytail: newest 100 pulls only
     async recentChanges(since) {
       const pulls: any[] = await gh.json("GET", `${r}/pulls?state=open&sort=updated&direction=desc&per_page=100`);
       return pulls.flatMap((x) => {
