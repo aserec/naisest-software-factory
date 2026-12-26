@@ -2,7 +2,7 @@
 
 Copy `agent-config` into a project, or set up a clone of a project that already has the copy.
 
-**Goal:** the project has the shared skills, plugins and hooks, including the Jev hooks, and the shared MCP servers (`figma`, `graft`). Your machine has the global command guard.
+**Goal:** the project has the shared skills, plugins and hooks, including the Jev hooks, and the shared MCP servers (`figma`, `jev`). Your machine has the global command guard.
 
 The copy lives at `.agents/` as normal files. It is not a git submodule. Refresh it with `sync.sh` from a local clone of this repo. `sync.sh` does not fetch, pull or clone. Origin is not a source.
 
@@ -27,16 +27,6 @@ Set up agent-config in this project by following .agents/SETUP.md
 
 - `git` and `jq`.
 - A local clone of this repo, from GitHub (`git@github.com:aserec/agent-config.git` or the HTTPS URL). The repo is private: ask its owner for read access, then `gh auth login`. Sync does not clone it for you, and it does not pull from Origin.
-- Optional: graft, a code index served over MCP.
-
-  ```sh
-  pnpm add -g @nanonets/graft
-  graft build          # once per project; no API key needed
-  ```
-
-  `graft build --deep` also needs `GRAFT_API_KEY`. If the project has no graft index, do not use graft, or remove `graft` from your copy of the MCP config.
-
-  The index is a local cache. Add `/graft/` to the project's `.gitignore`. The `graft` skill is linked with the others and tells agents to query the index before reading source.
 
 ## Add to a new project
 
@@ -150,7 +140,7 @@ git ls-files -s -- .agents | awk '$1 == "160000" && $4 == ".agents" { exit 1 }'
 find .claude/skills .mcp.json .cursor/mcp.json -maxdepth 1 -type l ! -exec test -e {} \; -print   # no output
 bash .agents/hooks/test-guard.sh              # ends "failed: 0"
 ~/.agents/hooks/test-guard.sh                 # ends "failed: 0"
-claude mcp list                               # lists figma and graft
+claude mcp list                               # lists figma and jev
 ```
 
 In this repo, `bash test-install.sh` and `bash test-sync.sh` both end `failed=0`.

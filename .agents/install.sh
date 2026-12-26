@@ -44,6 +44,8 @@ claude_loaders() { # $1 = file, $2 = optional loaders, default $LOADERS
   for l in ${2:-$LOADERS}; do claude_hook "$1" SessionStart "$l"; done
 }
 
+# Servers this repo no longer ships. The merges below only add, so each install takes these out of the project's config.
+RETIRED='["graft"]'
 servers() { jq -c '.mcpServers' "$here/mcp.json"; }
 
 link_or_merge_mcp() { # $1 = path that reads {"mcpServers":{...}}. Links when free, merges into a project-owned file.
@@ -53,7 +55,7 @@ link_or_merge_mcp() { # $1 = path that reads {"mcpServers":{...}}. Links when fr
     case "$f" in */*) up="../" ;; esac # paths here are at most one folder deep
     ln -sfn "$up$rel/mcp.json" "$f"
   else
-    merge "$f" '.mcpServers = $s + (.mcpServers // {})' --argjson s "$(servers)"
+    merge "$f" '.mcpServers = $s + (.mcpServers // {}) | del(.mcpServers[$old[]])' --argjson s "$(servers)" --argjson old "$RETIRED"
   fi
 }
 
@@ -130,26 +132,32 @@ codex() { # Skills: reads .agents/skills natively. Config and hooks load only in
         else "command = \(.command | @json)\nargs = \((.args // []) | @json)" end' "$here/mcp.json"
     } >>"$f"
   done
+  # Drop the table of each retired server, up to the next table.
+  for name in $(jq -rn --argjson old "$RETIRED" '$old[]'); do
+    grep -q "^\[mcp_servers\.$name[].]" "$f" || continue
+    local tmp; tmp=$(mktemp "$f.XXXXXX")
+    awk -v t="[mcp_servers.$name" '/^\[/ { c = substr($0, length(t) + 1, 1); skip = index($0, t) == 1 && (c == "]" || c == ".") } !skip' "$f" >"$tmp" && mv "$tmp" "$f"
+  done
   claude_loaders .codex/hooks.json
 }
 
 gemini() { # Skills: reads .agents/skills natively. Project hooks must be trusted again after a change.
-  merge .gemini/settings.json '.mcpServers = ($s | map_values(if .url then {httpUrl: .url} else del(.type) end)) + (.mcpServers // {})' \
-    --argjson s "$(servers)"
+  merge .gemini/settings.json '.mcpServers = ($s | map_values(if .url then {httpUrl: .url} else del(.type) end)) + (.mcpServers // {}) | del(.mcpServers[$old[]])' \
+    --argjson s "$(servers)" --argjson old "$RETIRED"
   claude_loaders .gemini/settings.json
 }
 
 copilot() { # Skills: reads .agents/skills natively. CLI reads .mcp.json and .claude/settings.json hooks.
   claude_settings
-  merge .vscode/mcp.json '.servers = ($s | map_values(if .url then {type: "http", url: .url} else {type: "stdio"} + del(.type) end)) + (.servers // {})' \
-    --argjson s "$(servers)"
+  merge .vscode/mcp.json '.servers = ($s | map_values(if .url then {type: "http", url: .url} else {type: "stdio"} + del(.type) end)) + (.servers // {}) | del(.servers[$old[]])' \
+    --argjson s "$(servers)" --argjson old "$RETIRED"
 }
 
 opencode() { # Skills: reads .agents/skills natively. No shell hooks, so the skill loads through instructions.
   merge opencode.json '."$schema" //= "https://opencode.ai/config.json"
-    | .mcp = ($s | map_values(if .url then {type: "remote", url: .url} else {type: "local", command: ([.command] + (.args // []))} end)) + (.mcp // {})
+    | .mcp = ($s | map_values(if .url then {type: "remote", url: .url} else {type: "local", command: ([.command] + (.args // []))} end)) + (.mcp // {}) | del(.mcp[$old[]])
     | .instructions = ((.instructions // []) | . + ($i - .))' \
-    --argjson s "$(servers)" \
+    --argjson s "$(servers)" --argjson old "$RETIRED" \
     --argjson i "$(jq -cn --arg r "$rel" '["structured-output/SKILL.md", "structured-output/references/unslop-rules.md",
       "fable-playbook/SKILL.md", "working-rules/SKILL.md", "fable-playbook/references/mistakes.md"] | map($r + "/skills/" + .)')"
 }

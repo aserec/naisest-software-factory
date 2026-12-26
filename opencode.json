@@ -5,13 +5,6 @@
       "type": "remote",
       "url": "https://mcp.figma.com/mcp"
     },
-    "graft": {
-      "type": "local",
-      "command": [
-        "graft",
-        "mcp"
-      ]
-    },
     "jev": {
       "type": "local",
       "command": [

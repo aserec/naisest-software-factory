@@ -1,11 +1,12 @@
 {
-  "commit": "3625514a42c2180647d055a45c5b2803db03b1c8",
+  "commit": "545074172ebd112ae3a950acd277ac57bf44cb1c",
   "skills": [
     ".claude",
     "ask-matt",
     "code-review",
     "codebase-design",
     "commit",
+    "compare-code-tools",
     "create-skill-and-verify",
     "diagnosing-bugs",
     "diagram-design",
@@ -14,7 +15,6 @@
     "fable-playbook",
     "figma-visual-check",
     "find-skills",
-    "graft",
     "grill-me",
     "grill-with-docs",
     "grilling",

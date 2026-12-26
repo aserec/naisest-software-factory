@@ -3,12 +3,6 @@
     "figma": {
       "httpUrl": "https://mcp.figma.com/mcp"
     },
-    "graft": {
-      "command": "graft",
-      "args": [
-        "mcp"
-      ]
-    },
     "jev": {
       "command": "node",
       "args": [
