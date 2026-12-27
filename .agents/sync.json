@@ -1,5 +1,5 @@
 {
-  "commit": "545074172ebd112ae3a950acd277ac57bf44cb1c",
+  "commit": "b518479ebcd3d680e0b70ed657af2c17127a6026",
   "skills": [
     ".claude",
     "ask-matt",
@@ -12,7 +12,6 @@
     "diagram-design",
     "diff-commit",
     "domain-modeling",
-    "fable-playbook",
     "figma-visual-check",
     "find-skills",
     "grill-me",
@@ -56,7 +55,6 @@
     "dangerous-patterns.txt",
     "deny-dangerous.sh",
     "jev.sh",
-    "load-fable-playbook.sh",
     "load-plugins.sh",
     "load-skill.sh",
     "load-structured-output.sh",

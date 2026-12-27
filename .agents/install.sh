@@ -38,9 +38,13 @@ claude_hook() { # $1 = file, $2 = event, $3 = script, $4 = optional tool matcher
 }
 
 # Session-start loaders. Each is its own hook entry: Claude Code swaps a hook string over 10,000 characters for a file path.
-LOADERS="load-structured-output.sh load-fable-playbook.sh load-working-rules.sh"
+LOADERS="load-structured-output.sh load-working-rules.sh"
+# Loader and skill this repo no longer ships. Each install takes their entries out of the project's config.
+RETIRED_LOADER="load-fable-playbook.sh"
+RETIRED_SKILL="fable-playbook"
 claude_loaders() { # $1 = file, $2 = optional loaders, default $LOADERS
   local l
+  merge "$1" "$UNHOOK" --arg e SessionStart --arg s "$rel/hooks/$RETIRED_LOADER"
   for l in ${2:-$LOADERS}; do claude_hook "$1" SessionStart "$l"; done
 }
 
@@ -91,7 +95,7 @@ claude_settings() { # Also read by Copilot CLI, and by VS Code with chat.useClau
   link_or_merge_mcp .mcp.json
   # structured-output reaches Claude Code through output_style. Copilot reads these hooks but has no output styles, so it goes without.
   merge .claude/settings.json "$UNHOOK" --arg e SessionStart --arg s "$rel/hooks/load-structured-output.sh"
-  claude_loaders .claude/settings.json "load-fable-playbook.sh load-working-rules.sh"
+  claude_loaders .claude/settings.json "load-working-rules.sh"
   # Jev: guard tool calls, screen tool output, advise /clear, /compact or a handoff. Passes everything without a Jev key.
   claude_hook .claude/settings.json PreToolUse jev.sh 'Bash|Write|Edit' 10
   claude_hook .claude/settings.json PostToolUse jev.sh 'Read|Bash|WebFetch' 10
@@ -105,6 +109,8 @@ claude_settings() { # Also read by Copilot CLI, and by VS Code with chat.useClau
 cursor() { # Skills: reads .agents/skills natively. Plugins: workspaceOpen loads .agents/plugins when that folder has any.
   link_or_merge_mcp .cursor/mcp.json
   local l
+  merge .cursor/hooks.json '.hooks.sessionStart = [(.hooks.sessionStart // [])[] | select((.command // "") | contains($s) | not)]' \
+    --arg s "$rel/hooks/$RETIRED_LOADER"
   for l in $LOADERS; do
     merge .cursor/hooks.json '.version //= 1
       | .hooks.sessionStart = [(.hooks.sessionStart // [])[] | select((.command // "") | contains($s) | not)] + [{command: $c}]' \
@@ -156,10 +162,11 @@ copilot() { # Skills: reads .agents/skills natively. CLI reads .mcp.json and .cl
 opencode() { # Skills: reads .agents/skills natively. No shell hooks, so the skill loads through instructions.
   merge opencode.json '."$schema" //= "https://opencode.ai/config.json"
     | .mcp = ($s | map_values(if .url then {type: "remote", url: .url} else {type: "local", command: ([.command] + (.args // []))} end)) + (.mcp // {}) | del(.mcp[$old[]])
-    | .instructions = ((.instructions // []) | . + ($i - .))' \
+    | .instructions = ((.instructions // []) | map(select(startswith($gone) | not)) | . + ($i - .))' \
+    --arg gone "$rel/skills/$RETIRED_SKILL/" \
     --argjson s "$(servers)" --argjson old "$RETIRED" \
     --argjson i "$(jq -cn --arg r "$rel" '["structured-output/SKILL.md", "structured-output/references/unslop-rules.md",
-      "fable-playbook/SKILL.md", "working-rules/SKILL.md", "fable-playbook/references/mistakes.md"] | map($r + "/skills/" + .)')"
+      "working-rules/SKILL.md"] | map($r + "/skills/" + .)')"
 }
 
 guard() {
