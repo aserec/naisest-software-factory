@@ -788,9 +788,9 @@ test("an author that changes no code twice blocks the ticket with its answer", a
   expect(w.states.at(-1)).toBe("blocked");
   expect(w.workItemComments.at(-1)).toContain("The author changed no code after 2 asks. Its last answer: 1. Which list?");
 });
-test("the author's first run gets 400 turns: a ticket ran out at 250, and max effort makes more tool calls", async () => {
+test("the author's first run gets 500 turns: at max effort, two tickets ran out at 400", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" } }));
-  expect(w.claudeRuns.find((j) => !j.resume && j.maxTurns > 15)).toMatchObject({ maxTurns: 400 });
+  expect(w.claudeRuns.find((j) => !j.resume && j.maxTurns > 15)).toMatchObject({ maxTurns: 500 });
 });
 test("a fix round gives the author 100 turns", async () => {
   const w = await runBuildPipeline(fakeWorld({ jev1: { risk: "trivial" }, reviews: [[{ blocking: true, text: "bug" }], []] }));
