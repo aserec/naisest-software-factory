@@ -13,7 +13,7 @@ import type { UsageLimits } from "../run-events";
 import type { Effort } from "../model-picks";
 
 export interface ClaudeRun { prompt: string; model: string; effort: Effort; maxTurns: number; cwd: string; resumeSessionId?: string; images?: boolean }
-export interface ClaudeResult { sessionId: string; isError: boolean; limitHit: boolean; costUsd: number; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }; contextTokens: number; resultText: string; limits?: UsageLimits }
+export interface ClaudeResult { sessionId: string; isError: boolean; limitHit: boolean; outOfTurns: boolean; costUsd: number; tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }; contextTokens: number; resultText: string; limits?: UsageLimits }
 
 // The Claude-only part of the settings: permissions and the sandbox flags. The network and read rules every harness shares live in sandbox-rules.json.
 export const CLAUDE_SETTINGS_PATH = fileURLToPath(new URL("../../.claude/factory-settings.json", import.meta.url));
@@ -179,6 +179,7 @@ export function parseStream(jsonl: string, exitCode: number | null = 0): ClaudeR
     sessionId: String(result.session_id ?? ""),
     isError: resultError || limitHit || result.subtype !== "success" || exitCode !== 0,
     limitHit,
+    outOfTurns: result.subtype === "error_max_turns",
     costUsd: Number(result.total_cost_usd ?? 0),
     tokens: {
       input: Number(result.usage?.input_tokens ?? 0), output: Number(result.usage?.output_tokens ?? 0),
@@ -224,7 +225,7 @@ export const claudeCode: Harness = {
       pump = undefined;
       try {
         const r = parseStream(out, code);
-        return { session: r.sessionId, ok: !r.isError && !stopped, limitHit: r.limitHit, stopped, costUsd: r.costUsd, tokens: r.tokens, contextTokens: r.contextTokens, text: r.resultText, ...(r.limits && { limits: r.limits }) };
+        return { session: r.sessionId, ok: !r.isError && !stopped, limitHit: r.limitHit, ...(r.outOfTurns && { outOfTurns: true }), stopped, costUsd: r.costUsd, tokens: r.tokens, contextTokens: r.contextTokens, text: r.resultText, ...(r.limits && { limits: r.limits }) };
       } catch (e) { // a stream cut before the result event is a failed run, not a crash
         return { session: "", ok: false, limitHit: false, stopped, costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 0, text: `${(e as Error).message} Exit code ${code}. The end of its error output:\n${err.trim() || "(empty)"}` };
       }

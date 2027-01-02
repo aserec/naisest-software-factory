@@ -147,6 +147,13 @@ test("a stream cut before the result event is a failed run, not a throw", async 
   expect(await claudeCode.run(job())).toMatchObject({ ok: false, limitHit: false, stopped: false });
 });
 
+test("a run that used all its turns says so and keeps its session, so the factory can go on with it", async () => {
+  const bin = fakeClaude("stream-ok.jsonl");
+  const r = JSON.parse(load("stream-ok.jsonl").split("\n")[2]);
+  writeFileSync(join(bin, "out.jsonl"), JSON.stringify({ ...r, subtype: "error_max_turns", is_error: true, num_turns: 501, result: undefined }));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat "${bin}/out.jsonl"\nexit 1\n`);
+  expect(await claudeCode.run(job())).toMatchObject({ ok: false, outOfTurns: true, limitHit: false, session: "11111111-1111-4111-8111-111111111111" });
+});
 test("a usage limit comes back as limitHit", async () => {
   fakeClaude("stream-limit.jsonl");
   expect(await claudeCode.run(job())).toMatchObject({ ok: false, limitHit: true });
