@@ -172,9 +172,13 @@ export const inbox = (ctx: StepContext) => {
   });
 };
 
+// How often an author that used all its turns goes on in the same session. Blocking it instead throws its work away:
+// em-nucleo 160 lost 501 turns of it, and 656 lost a finished change in a fix round of 100 turns.
+export const MAX_CONTINUES = 2;
+
 // Runs one agent job on the harness the router picked, and adds its cost and tokens to the record.
 // An author run with tools gets the inbox: comments from trusted people reach it, and a stop line stops it.
-export async function agent(ctx: StepContext, role: Role, choice: RoleChoice, job: Omit<HarnessJob, "role" | "model">): Promise<HarnessResult> {
+export async function agent(ctx: StepContext, role: Role, choice: RoleChoice, job: Omit<HarnessJob, "role" | "model">, continues = MAX_CONTINUES): Promise<HarnessResult> {
   const box = role === "author" && job.tools === "code" ? inbox(ctx) : undefined;
   // Only the author's tool calls go to the dashboard. Jev and the reviewer show at step level.
   emit(ctx, "prompt", { role, prompt: job.prompt });
@@ -190,6 +194,7 @@ export async function agent(ctx: StepContext, role: Role, choice: RoleChoice, jo
     // The author's last answer says what changed. The result comment shows it.
     ...(role === "author" && r.ok ? { summary: r.text } : {}),
   };
+  if (box && r.outOfTurns && r.session && !r.stopped && !r.limitHit && continues > 0) return agent(ctx, role, choice, { ...job, resume: r.session, prompt: CONTINUE }, continues - 1);
   return r;
 }
 

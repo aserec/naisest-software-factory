@@ -136,8 +136,8 @@ export async function run(ctx: StepContext): Promise<StepOutcome> {
   // A resumed session already has the repo's instructions, and a round's session already has the ticket.
   const text = !resumeSessionId ? await fresh() : ([requests && `${prompt("request")}\n${requests}`, conflicts].filter(Boolean).join("\n\n") || CONTINUE);
   let r = await agent(ctx, "author", author, { ...job, prompt: text, resume: resumeSessionId });
-  // The saved session cannot be loaded: do the round in a new session.
-  if ((requests || conflicts) && resumeSessionId && !r.ok && !r.stopped && !r.limitHit) r = await agent(ctx, "author", author, { ...job, prompt: await fresh() });
+  // The saved session cannot be loaded: do the round in a new session. One that ran out of turns was loaded.
+  if ((requests || conflicts) && resumeSessionId && !r.ok && !r.stopped && !r.limitHit && !r.outOfTurns) r = await agent(ctx, "author", author, { ...job, prompt: await fresh() });
   // An author that comes back with no change is asked once more in its session. The second answer with no change blocks, with that answer.
   for (let asks = 1; ; asks++) {
     if (r.stopped) return stopped("prepare-patch", { session: r.session, reason: stopReason(ctx), commands: raw });
