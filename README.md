@@ -1,4 +1,28 @@
-# Software Factory
+# Naisest Software Factory
+
+Label a ticket `factory_ready` and get back a reviewed, tested pull request.
+
+AI agents write the code and review it. Scripts make every write to your repo: labels, comments, branches, pushes and merges. Low-risk changes can merge on their own, and everything else waits for a person.
+
+- Works with GitHub and GitLab.
+- Writes the tests first, then the code, and runs your lint, tests and build before it opens the pull request.
+- Checks each ticket for prompt injection, risk and clarity, and asks on the ticket when something isn't clear.
+- Opens a revert when the base branch goes red after a merge.
+- Shows every run on a dashboard, with its steps, tool calls and cost.
+
+```mermaid
+flowchart LR
+  A[Ticket] --> B[Triage]
+  B --> C[Implement]
+  C --> D[Code review]
+  D --> E[Lint, tests, build]
+  E --> F[Risk check]
+  F -->|low risk| G[Merge and verify]
+  F -->|anything else| H[A person reviews]
+  H --> G
+```
+
+[docs/how-it-works.md](docs/how-it-works.md) explains each step.
 
 ## Run it on your computer
 
@@ -11,8 +35,8 @@
 3. Run:
 
    ```bash
-   git clone https://gitlab.example.com/Ceresa/software-factory.git
-   cd software-factory && ./install.sh
+   git clone https://github.com/aserec/naisest-software-factory.git
+   cd naisest-software-factory && ./install.sh
    ```
 
    On Windows, run these commands in Git Bash (it comes with [Git for Windows](https://git-scm.com/download/win)) or in WSL2. `install.sh` is a bash script, and cmd and PowerShell cannot run it.
@@ -30,3 +54,7 @@ See [docs/how-it-works.md](docs/how-it-works.md) for the run, its steps and the 
 - `pnpm precommit` runs the unit tests and the typecheck of the factory and the dashboard.
 - `pnpm e2e` runs the dashboard's Playwright tests.
 - `docker compose -f compose.test.yml run --rm test` runs all of them in Linux, in the same image as CI. Only Docker is needed.
+
+## License
+
+[MIT](LICENSE)
