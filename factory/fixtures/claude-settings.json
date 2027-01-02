@@ -55,7 +55,7 @@
         "/w/run/claude-home",
         "/w/run/pi-home"
       ],
-      "allowRead": ["/home/a/Library/Caches/ms-playwright", "/home/a/.local/share/uv/python"]
+      "allowRead": ["/home/a/Library/Caches/ms-playwright", "/home/a/.local/share/uv/python", "/home/a/.pyenv/versions"]
     },
     "network": {
       "strictAllowlist": true,

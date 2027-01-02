@@ -47,7 +47,10 @@ export function factorySettings(env: NodeJS.ProcessEnv, hooksDir: string, cwd: s
   const browsers = [env.PLAYWRIGHT_BROWSERS_PATH, platform === "darwin" && env.HOME ? join(env.HOME, "Library/Caches/ms-playwright") : undefined];
   // A Python target's .venv/bin/python links into uv's Python dir: "Failed to query Python interpreter" without it.
   const uvPython = env.UV_PYTHON_INSTALL_DIR ?? (env.HOME ? join(env.HOME, ".local/share/uv/python") : undefined);
-  const reads = [prefix, ...browsers, uvPython, localCorepackHome(env), env.FACTORY_PNPM_STORE, ...borrowedGit(cwd)].filter((d): d is string => !!d && !!env.HOME && d.startsWith(`${env.HOME}${sep}`));
+  // uv may take a pyenv Python for the .venv instead of one of its own, such as when pyenv comes first on PATH: the same error.
+  // Only the installs, not the rest of ~/.pyenv.
+  const pyenvPython = env.PYENV_ROOT ? join(env.PYENV_ROOT, "versions") : env.HOME ? join(env.HOME, ".pyenv/versions") : undefined;
+  const reads = [prefix, ...browsers, uvPython, pyenvPython, localCorepackHome(env), env.FACTORY_PNPM_STORE, ...borrowedGit(cwd)].filter((d): d is string => !!d && !!env.HOME && d.startsWith(`${env.HOME}${sep}`));
   if (reads.length) settings.sandbox.filesystem.allowRead = reads;
   // A local run: pnpm reads and writes the shared store (in reads above), and takes its store lock in a fixed dir in /tmp,
   // as the gate's pnpm does. Without them any pnpm install, such as adding a dependency to the lockfile, fails with
